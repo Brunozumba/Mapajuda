@@ -1,0 +1,6 @@
+{
+  "name": "Mapa Solidário África",
+  "description": "Plataforma georreferenciada de combate à fome e solidariedade alimentar em África. Quem precisa encontra. Quem pode ajudar chega mais perto.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

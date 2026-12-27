@@ -1,0 +1,22 @@
+{
+  "short_name": "Mapa Solidário",
+  "name": "Mapa Solidário África",
+  "description": "Plataforma georreferenciada de combate à fome e solidariedade alimentar em África.",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "type": "image/png",
+      "sizes": "192x192"
+    },
+    {
+      "src": "/icon-512.png",
+      "type": "image/png",
+      "sizes": "512x512"
+    }
+  ],
+  "start_url": "/",
+  "background_color": "#fbfbf9",
+  "theme_color": "#15803d",
+  "display": "standalone",
+  "orientation": "portrait"
+}
