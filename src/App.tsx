@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import {
   ShieldCheck,
   CheckCircle2,
@@ -29,6 +29,7 @@ import { OrganizationPanelView } from './components/OrganizationPanelView';
 import { PlatformSupportModal } from './components/PlatformSupportModal';
 import { LegalDocumentModal, type LegalDocType } from './components/LegalDocumentModal';
 import { mapaJudaApi, getFallbackBootstrap } from './services/api';
+import { UN_SDGS_ANGOLA } from './services/sdgs';
 import type {
   HelpRequest,
   Organization,
@@ -95,6 +96,7 @@ export default function App() {
   const [isSupportPointModalOpen, setIsSupportPointModalOpen] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [creatorModalTab, setCreatorModalTab] = useState<'campaign' | 'group' | null>(null);
+  const [pendingCreatorTab, setPendingCreatorTab] = useState<'campaign' | 'group' | null>(null);
   const [selectedCampaignId, setSelectedCampaignId] = useState<string | undefined>(undefined);
   const [focusedPoint, setFocusedPoint] = useState<DistributionPoint | null>(null);
   const [helpingRequest, setHelpingRequest] = useState<HelpRequest | null>(null);
@@ -217,10 +219,28 @@ export default function App() {
     navigateTab('safety');
   };
 
+  const handleOpenCreatorModal = useCallback(
+    (tab: 'campaign' | 'group') => {
+      if (!currentUser || !authToken) {
+        setPendingCreatorTab(tab);
+        setIsAuthModalOpen(true);
+        return;
+      }
+      setCreatorModalTab(tab);
+    },
+    [currentUser, authToken]
+  );
+
   const handleAuthenticated = (token: string, user: AccountUser) => {
     setAuthToken(token);
     setCurrentUser(user);
     showToast(`Bem-vindo(a), ${user.organizationName || user.name}!`);
+    if (pendingCreatorTab) {
+      const targetTab = pendingCreatorTab;
+      setPendingCreatorTab(null);
+      setCreatorModalTab(targetTab);
+      return;
+    }
     if (user.role === 'admin') {
       navigateTab('admin');
     } else if (user.role !== 'cidadao') {
@@ -389,6 +409,24 @@ export default function App() {
   );
   const waterSupportPoints = distributionPoints.filter((p) => p.category === 'agua');
 
+  const sdgCounts = useMemo<Record<number, number>>(() => {
+    const counts: Record<number, number> = {};
+    for (const sdg of UN_SDGS_ANGOLA) {
+      if (sdg.linkedCategory) {
+        const cat = sdg.linkedCategory;
+        counts[sdg.number] =
+          helpRequests.filter((r) => r.category === cat).length +
+          distributionPoints.filter((p) => p.category === cat).length +
+          campaigns.filter((c) => c.category === cat).length +
+          helpGroups.filter((g) => g.category === cat).length;
+      } else {
+        // ODS 17 — Parcerias e Meios de Implementação
+        counts[sdg.number] = organizations.length + campaigns.length + helpGroups.length;
+      }
+    }
+    return counts;
+  }, [helpRequests, distributionPoints, campaigns, helpGroups, organizations]);
+
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex flex-col font-sans">
       {/* Clean Toast Notification */}
@@ -473,6 +511,7 @@ export default function App() {
             />
 
             <HomeGuideSections
+              sdgCounts={sdgCounts}
               onSelectCategoryAndScroll={(cat) => scrollToMapSection('all', cat)}
               onOpenHelpWizard={() => setIsHelpWizardOpen(true)}
               onOpenWantToHelpModal={() => setIsWantToHelpOpen(true)}
@@ -530,7 +569,7 @@ export default function App() {
             onOpenVolunteerArea={() => navigateTab('volunteers')}
             onOpenAuthModal={() => setIsAuthModalOpen(true)}
             onLogout={handleLogout}
-            onOpenCreatorModal={(tab) => setCreatorModalTab(tab)}
+            onOpenCreatorModal={handleOpenCreatorModal}
             onJoinHelpGroup={handleJoinHelpGroup}
             currentCurrency="AOA"
           />
@@ -561,7 +600,7 @@ export default function App() {
             helpRequests={helpRequests}
             campaigns={campaigns}
             onOpenAuthModal={() => setIsAuthModalOpen(true)}
-            onOpenCreateCampaign={() => setCreatorModalTab('campaign')}
+            onOpenCreateCampaign={() => handleOpenCreatorModal('campaign')}
             onUserUpdated={(updatedUser) => setCurrentUser(updatedUser)}
             onDataChanged={syncFromBackend}
             onLogout={handleLogout}
@@ -649,7 +688,10 @@ export default function App() {
 
       <AuthModal
         isOpen={isAuthModalOpen}
-        onClose={() => setIsAuthModalOpen(false)}
+        onClose={() => {
+          setIsAuthModalOpen(false);
+          setPendingCreatorTab(null);
+        }}
         onAuthenticated={handleAuthenticated}
         onOpenLegalDoc={openLegalDoc}
       />

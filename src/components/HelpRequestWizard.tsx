@@ -6,10 +6,14 @@ import {
   ChevronRight,
   LocateFixed,
   ShieldCheck,
+  ImagePlus,
+  Film,
+  Trash2,
 } from 'lucide-react';
-import type { HelpRequest, SocialCategory, UrgencyLevel } from '../types';
+import type { HelpRequest, MediaAttachment, SocialCategory, UrgencyLevel } from '../types';
 import { SOCIAL_CATEGORIES, getCategoryMeta } from '../services/categories';
 import { REGIONS_ANGOLA, getMunicipalitiesForProvince } from '../services/territory';
+import { prepareOptionalMediaAttachment } from '../utils/imagePrivacy';
 
 interface HelpRequestWizardProps {
   isOpen: boolean;
@@ -44,6 +48,10 @@ export const HelpRequestWizard: React.FC<HelpRequestWizardProps> = ({
   const [safeName, setSafeName] = useState('');
   const [contactPhone, setContactPhone] = useState('');
   const [notes, setNotes] = useState('');
+  const [mediaAttachments, setMediaAttachments] = useState<MediaAttachment[]>([]);
+  const [mediaError, setMediaError] = useState<string | null>(null);
+  const [processingMedia, setProcessingMedia] = useState(false);
+
   const [submitting, setSubmitting] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [generatedPin, setGeneratedPin] = useState<string | null>(null);
@@ -89,6 +97,38 @@ export const HelpRequestWizard: React.FC<HelpRequestWizardProps> = ({
     );
   };
 
+  const handleMediaFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files: File[] = e.target.files ? Array.from(e.target.files) : [];
+    e.target.value = '';
+    if (files.length === 0) return;
+
+    const remainingSlots = Math.max(0, 3 - mediaAttachments.length);
+    if (remainingSlots === 0) {
+      setMediaError('Limite máximo de 3 ficheiros (fotos ou vídeos) por pedido.');
+      return;
+    }
+
+    setMediaError(null);
+    setProcessingMedia(true);
+    try {
+      const added: MediaAttachment[] = [];
+      for (const file of files.slice(0, remainingSlots)) {
+        const attachment = await prepareOptionalMediaAttachment(file);
+        added.push(attachment);
+      }
+      setMediaAttachments((prev) => [...prev, ...added].slice(0, 3));
+    } catch (err) {
+      setMediaError((err as Error).message || 'Não foi possível anexar o ficheiro.');
+    } finally {
+      setProcessingMedia(false);
+    }
+  };
+
+  const removeMedia = (id: string) => {
+    setMediaAttachments((prev) => prev.filter((m) => m.id !== id));
+    setMediaError(null);
+  };
+
   const handleFinalSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
@@ -113,6 +153,7 @@ export const HelpRequestWizard: React.FC<HelpRequestWizardProps> = ({
         urgency,
         needs: selectedNeeds.length > 0 ? selectedNeeds : [currentCatMeta.label],
         notes: notes.trim(),
+        mediaAttachments: mediaAttachments.length > 0 ? mediaAttachments : undefined,
         country: 'Angola',
         province,
         municipality,
@@ -139,26 +180,28 @@ export const HelpRequestWizard: React.FC<HelpRequestWizardProps> = ({
     setSafeName('');
     setContactPhone('');
     setNotes('');
+    setMediaAttachments([]);
+    setMediaError(null);
     setGpsCoords(null);
     setGpsFeedback(null);
     onClose();
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-xl w-full overflow-hidden">
-        {/* Clean Header */}
-        <div className="px-6 py-5 border-b border-slate-200 flex items-start justify-between gap-4">
-          <div className="space-y-1">
-            <h2 className="text-xl font-bold text-slate-950">
+    <div className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-xl max-w-lg w-full overflow-hidden my-4">
+        {/* Compact Header */}
+        <div className="px-5 py-4 border-b border-slate-200 flex items-start justify-between gap-3">
+          <div className="space-y-0.5">
+            <h2 className="text-lg font-bold text-slate-950">
               {submitted ? 'Pedido enviado com sucesso' : 'Pedir Ajuda no MapaJuda'}
             </h2>
             {!submitted && (
               <p className="text-xs text-slate-500">
                 Passo {step} de 3 ·{' '}
-                {step === 1 && 'Escolha o tipo de ajuda que precisa'}
-                {step === 2 && 'Diga em que zona de Angola está'}
-                {step === 3 && 'Contacto seguro para receber apoio'}
+                {step === 1 && 'Tipo de ajuda e urgência'}
+                {step === 2 && 'Zona em Angola e agregado familiar'}
+                {step === 3 && 'Fotos/vídeos, contacto e privacidade (tudo opcional)'}
               </p>
             )}
           </div>
@@ -173,7 +216,7 @@ export const HelpRequestWizard: React.FC<HelpRequestWizardProps> = ({
           </button>
         </div>
 
-        {/* Simple Progress Bar */}
+        {/* 3-Step Progress Bar */}
         {!submitted && (
           <div className="h-1 w-full bg-slate-100">
             <div
@@ -183,17 +226,17 @@ export const HelpRequestWizard: React.FC<HelpRequestWizardProps> = ({
           </div>
         )}
 
-        <div className="p-6">
+        <div className="p-5 max-h-[78vh] overflow-y-auto">
           {submitted ? (
-            <div className="text-center py-6 space-y-4">
-              <div className="w-14 h-14 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center mx-auto">
-                <CheckCircle2 className="w-7 h-7" />
+            <div className="text-center py-5 space-y-4">
+              <div className="w-12 h-12 rounded-full bg-blue-100 text-blue-700 flex items-center justify-center mx-auto">
+                <CheckCircle2 className="w-6 h-6" />
               </div>
-              <div className="space-y-2">
+              <div className="space-y-1.5">
                 <h3 className="text-lg font-bold text-slate-950">
                   O seu pedido já aparece no mapa de Angola
                 </h3>
-                <p className="text-sm text-slate-600 max-w-md mx-auto leading-relaxed">
+                <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto leading-relaxed">
                   Voluntários e organizações da sua província já conseguem ver a área aproximada (~600m) e mobilizar apoio com segurança.
                 </p>
                 {generatedPin && (
@@ -219,15 +262,15 @@ export const HelpRequestWizard: React.FC<HelpRequestWizardProps> = ({
               </button>
             </div>
           ) : (
-            <form onSubmit={handleFinalSubmit} className="space-y-5">
-              {/* STEP 1: Problem Type & Urgency */}
+            <form onSubmit={handleFinalSubmit} className="space-y-4">
+              {/* STEP 1: Compact Category Grid, Needs & Urgency */}
               {step === 1 && (
-                <div className="space-y-5">
+                <div className="space-y-4">
                   <div>
-                    <label className="block text-sm font-semibold text-slate-900 mb-2.5">
-                      1. Qual é o problema ou necessidade principal?
+                    <label className="block text-xs font-bold text-slate-800 mb-2">
+                      1. Qual é a necessidade principal?
                     </label>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                       {SOCIAL_CATEGORIES.map((cat) => {
                         const active = category === cat.id;
                         return (
@@ -235,25 +278,18 @@ export const HelpRequestWizard: React.FC<HelpRequestWizardProps> = ({
                             key={cat.id}
                             type="button"
                             onClick={() => handleSelectCategory(cat.id)}
-                            className={`text-left p-3 rounded-xl border transition-all cursor-pointer ${
+                            className={`text-left px-3 py-2.5 rounded-xl border transition-all cursor-pointer flex items-center gap-2 ${
                               active
-                                ? 'border-slate-950 bg-slate-50 ring-1 ring-slate-950'
-                                : 'border-slate-200 hover:border-slate-300 bg-white'
+                                ? 'border-slate-950 bg-slate-950 text-white'
+                                : 'border-slate-200 hover:border-slate-300 bg-white text-slate-800'
                             }`}
                           >
-                            <div className="flex items-center gap-2">
-                              <span
-                                className="w-2.5 h-2.5 rounded-full shrink-0"
-                                style={{ backgroundColor: cat.pinColor }}
-                                aria-hidden="true"
-                              />
-                              <span className="text-sm font-semibold text-slate-900">
-                                {cat.label}
-                              </span>
-                            </div>
-                            <p className="text-xs text-slate-500 mt-1 line-clamp-1">
-                              {cat.description}
-                            </p>
+                            <span
+                              className="w-2.5 h-2.5 rounded-full shrink-0"
+                              style={{ backgroundColor: cat.pinColor }}
+                              aria-hidden="true"
+                            />
+                            <span className="text-xs font-semibold truncate">{cat.shortLabel}</span>
                           </button>
                         );
                       })}
@@ -261,10 +297,10 @@ export const HelpRequestWizard: React.FC<HelpRequestWizardProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-sm font-semibold text-slate-900 mb-2">
+                    <label className="block text-xs font-bold text-slate-800 mb-1.5">
                       O que faz mais falta agora?
                     </label>
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-wrap gap-1.5">
                       {currentCatMeta.sampleNeeds.map((item) => {
                         const active = selectedNeeds.includes(item);
                         return (
@@ -272,9 +308,9 @@ export const HelpRequestWizard: React.FC<HelpRequestWizardProps> = ({
                             key={item}
                             type="button"
                             onClick={() => toggleNeed(item)}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                            className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                               active
-                                ? 'bg-slate-900 text-white'
+                                ? 'bg-blue-700 text-white'
                                 : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
                             }`}
                           >
@@ -286,8 +322,8 @@ export const HelpRequestWizard: React.FC<HelpRequestWizardProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-sm font-semibold text-slate-900 mb-2">
-                      Qual é a urgência?
+                    <label className="block text-xs font-bold text-slate-800 mb-1.5">
+                      Urgência
                     </label>
                     <div className="grid grid-cols-3 gap-2">
                       {[
@@ -299,7 +335,7 @@ export const HelpRequestWizard: React.FC<HelpRequestWizardProps> = ({
                           key={opt.id}
                           type="button"
                           onClick={() => setUrgency(opt.id)}
-                          className={`py-2.5 px-3 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
+                          className={`py-2 px-2.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
                             urgency === opt.id
                               ? 'bg-red-600 text-white border-red-600'
                               : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
@@ -315,7 +351,7 @@ export const HelpRequestWizard: React.FC<HelpRequestWizardProps> = ({
 
               {/* STEP 2: Location & Household */}
               {step === 2 && (
-                <div className="space-y-4">
+                <div className="space-y-3.5">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
@@ -324,7 +360,7 @@ export const HelpRequestWizard: React.FC<HelpRequestWizardProps> = ({
                       <select
                         value={province}
                         onChange={(e) => handleProvinceChange(e.target.value)}
-                        className="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
                       >
                         {REGIONS_ANGOLA.map((r) => (
                           <option key={r.id} value={r.name}>
@@ -341,7 +377,7 @@ export const HelpRequestWizard: React.FC<HelpRequestWizardProps> = ({
                       <select
                         value={municipality}
                         onChange={(e) => setMunicipality(e.target.value)}
-                        className="w-full px-3 py-2.5 text-sm border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
                       >
                         {municipalities.map((m) => (
                           <option key={m} value={m}>
@@ -352,37 +388,37 @@ export const HelpRequestWizard: React.FC<HelpRequestWizardProps> = ({
                     </div>
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Bairro ou zona (sem número de porta)
-                    </label>
-                    <input
-                      type="text"
-                      value={neighborhood}
-                      onChange={(e) => setNeighborhood(e.target.value)}
-                      placeholder="Ex: Tala Hady, Zango 3, Rocha Pinto, Compão..."
-                      className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600"
-                    />
+                  <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+                    <div className="sm:col-span-8">
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Bairro ou referência (sem n.º de porta)
+                      </label>
+                      <input
+                        type="text"
+                        value={neighborhood}
+                        onChange={(e) => setNeighborhood(e.target.value)}
+                        placeholder="Ex: Tala Hady, Zango 3, Compão..."
+                        className="w-full px-3 py-2 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600"
+                      />
+                    </div>
+                    <div className="sm:col-span-4">
+                      <button
+                        type="button"
+                        onClick={handleLocateMe}
+                        className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold bg-slate-100 border border-slate-200 text-slate-800 hover:bg-slate-200 cursor-pointer"
+                      >
+                        <LocateFixed className="w-3.5 h-3.5 text-blue-700" />
+                        <span>Usar GPS</span>
+                      </button>
+                    </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl p-3">
-                    <span className="text-xs text-slate-600">
-                      {gpsFeedback || 'Quer marcar a sua zona automaticamente?'}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handleLocateMe}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white border border-slate-300 text-slate-800 hover:bg-slate-100 cursor-pointer"
-                    >
-                      <LocateFixed className="w-3.5 h-3.5 text-blue-700" />
-                      <span>Usar GPS</span>
-                    </button>
-                  </div>
+                  {gpsFeedback && <p className="text-xs text-blue-700">{gpsFeedback}</p>}
 
-                  <div className="grid grid-cols-3 gap-3 pt-1">
+                  <div className="grid grid-cols-3 gap-2.5 pt-1">
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 mb-1">
-                        Pessoas no total
+                        Pessoas
                       </label>
                       <input
                         type="number"
@@ -423,18 +459,18 @@ export const HelpRequestWizard: React.FC<HelpRequestWizardProps> = ({
                 </div>
               )}
 
-              {/* STEP 3: Free Privacy Choice (Anonymous or Identified) */}
+              {/* STEP 3: Optional Media (Photos/Videos), Optional Contact, Privacy */}
               {step === 3 && (
-                <div className="space-y-4">
-                  <div className="space-y-2">
-                    <label className="block text-xs font-semibold text-slate-800">
-                      Como prefere publicar este pedido? (A escolha é sua)
+                <div className="space-y-3.5">
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold text-slate-800">
+                      Privacidade (a escolha é sua)
                     </label>
                     <div className="grid grid-cols-2 gap-2">
                       <button
                         type="button"
                         onClick={() => setIsAnonymous(true)}
-                        className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                        className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                           isAnonymous
                             ? 'border-slate-950 bg-slate-950 text-white'
                             : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
@@ -446,101 +482,147 @@ export const HelpRequestWizard: React.FC<HelpRequestWizardProps> = ({
                             isAnonymous ? 'text-slate-300' : 'text-slate-500'
                           }`}
                         >
-                          Sem nome nem telefone · recebe PIN local
+                          Sem nome nem telefone · gera PIN
                         </div>
                       </button>
                       <button
                         type="button"
                         onClick={() => setIsAnonymous(false)}
-                        className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
+                        className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
                           !isAnonymous
                             ? 'border-blue-700 bg-blue-700 text-white'
                             : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                         }`}
                       >
-                        <div className="text-xs font-bold">Identificar-me</div>
+                        <div className="text-xs font-bold">Deixar contacto (opcional)</div>
                         <div
                           className={`text-[11px] mt-0.5 ${
                             !isAnonymous ? 'text-blue-100' : 'text-slate-500'
                           }`}
                         >
-                          Deixar nome/contacto (número oculto ao público)
+                          Nome/telefone protegidos no mapa
                         </div>
                       </button>
                     </div>
                   </div>
 
                   {!isAnonymous && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          Primeiro nome ou apelido (opcional)
-                        </label>
-                        <input
-                          type="text"
-                          value={safeName}
-                          onChange={(e) => setSafeName(e.target.value)}
-                          placeholder="Ex: Maria M."
-                          className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 mb-1">
-                          Telefone ou WhatsApp (protegido)
-                        </label>
-                        <input
-                          type="tel"
-                          value={contactPhone}
-                          onChange={(e) => setContactPhone(e.target.value)}
-                          placeholder="Ex: 923 456 789"
-                          className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600"
-                        />
-                      </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <input
+                        type="text"
+                        value={safeName}
+                        onChange={(e) => setSafeName(e.target.value)}
+                        placeholder="Primeiro nome (opcional)"
+                        className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600"
+                      />
+                      <input
+                        type="tel"
+                        value={contactPhone}
+                        onChange={(e) => setContactPhone(e.target.value)}
+                        placeholder="Telefone / WhatsApp (opcional)"
+                        className="w-full px-3 py-2 text-xs border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600"
+                      />
                     </div>
                   )}
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1">
-                      Explique brevemente a situação (opcional)
+                      Nota curta sobre a situação (opcional)
                     </label>
                     <textarea
-                      rows={3}
+                      rows={2}
                       value={notes}
                       onChange={(e) => setNotes(e.target.value)}
-                      placeholder="Ex: Temos 2 crianças pequenas e falta água e comida esta semana."
-                      className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600"
+                      placeholder="Ex: Temos 2 crianças pequenas e precisamos de apoio esta semana."
+                      className="w-full px-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-600"
                     />
                   </div>
 
-                  <div className="flex items-start gap-2.5 bg-blue-50 border border-blue-200 rounded-xl p-3 text-xs text-blue-900">
-                    <ShieldCheck className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
-                    <p>
-                      Não precisa de criar conta nem fazer login. A sua morada exata nunca aparece no mapa (mostramos apenas um raio aproximado de ~600m).
-                    </p>
+                  {/* Optional Photos or Videos Uploader */}
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-semibold text-slate-800">
+                          Fotos ou vídeos curtos (opcional · até 3)
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          Metadados EXIF/GPS removidos das fotos. Não exponha rostos nem BI.
+                        </p>
+                      </div>
+                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-xs font-semibold text-slate-800 cursor-pointer shrink-0">
+                        <ImagePlus className="w-3.5 h-3.5 text-blue-700" />
+                        <span>{processingMedia ? 'A preparar...' : 'Anexar'}</span>
+                        <input
+                          type="file"
+                          multiple
+                          accept="image/*,video/mp4,video/webm,video/quicktime"
+                          onChange={handleMediaFileChange}
+                          disabled={processingMedia || mediaAttachments.length >= 3}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
+
+                    {mediaError && <p className="text-[11px] font-medium text-red-700">{mediaError}</p>}
+
+                    {mediaAttachments.length > 0 && (
+                      <div className="grid grid-cols-3 gap-2 pt-1">
+                        {mediaAttachments.map((item) => (
+                          <div
+                            key={item.id}
+                            className="relative rounded-lg overflow-hidden border border-slate-200 bg-slate-900 aspect-video"
+                          >
+                            {item.type === 'image' ? (
+                              <img
+                                src={item.dataUrl}
+                                alt="Pré-visualização do anexo"
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <div className="w-full h-full flex flex-col items-center justify-center text-white text-[10px] gap-1 p-1 text-center">
+                                <Film className="w-4 h-4 text-blue-400" />
+                                <span className="truncate max-w-full">
+                                  {item.fileName || 'Vídeo'}
+                                </span>
+                              </div>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => removeMedia(item.id)}
+                              aria-label="Remover anexo"
+                              className="absolute top-1 right-1 p-1 rounded-md bg-slate-950/75 text-white hover:bg-red-600 cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
 
-                  <p className="text-[11px] text-slate-500 leading-relaxed">
-                    Ao publicar, confirmas que não estás a expor rostos, dados privados de terceiros (BI/morada) ou informações falsas, conforme os{' '}
-                    <button
-                      type="button"
-                      onClick={() => onOpenLegalDoc?.('terms')}
-                      className="font-semibold text-slate-700 underline hover:text-slate-950 cursor-pointer"
-                    >
-                      Termos de Uso
-                    </button>
-                    .
-                  </p>
+                  <div className="flex items-start gap-2 bg-blue-50 border border-blue-200 rounded-xl p-2.5 text-[11px] text-blue-900">
+                    <ShieldCheck className="w-4 h-4 text-blue-700 shrink-0 mt-0.5" />
+                    <p>
+                      Sem login obrigatório. Raio aproximado (~600m) no mapa.{' '}
+                      <button
+                        type="button"
+                        onClick={() => onOpenLegalDoc?.('terms')}
+                        className="font-semibold underline hover:text-slate-950 cursor-pointer"
+                      >
+                        Termos de Uso
+                      </button>
+                    </p>
+                  </div>
                 </div>
               )}
 
               {/* Wizard Footer Navigation */}
-              <div className="pt-4 border-t border-slate-200 flex items-center justify-between gap-3">
+              <div className="pt-3 border-t border-slate-200 flex items-center justify-between gap-3">
                 {step > 1 ? (
                   <button
                     type="button"
                     onClick={() => setStep((prev) => (prev - 1) as 1 | 2 | 3)}
-                    className="inline-flex items-center gap-1 px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                    className="inline-flex items-center gap-1 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-100 cursor-pointer"
                   >
                     <ChevronLeft className="w-4 h-4" />
                     <span>Voltar</span>
@@ -549,7 +631,7 @@ export const HelpRequestWizard: React.FC<HelpRequestWizardProps> = ({
                   <button
                     type="button"
                     onClick={handleCloseAndReset}
-                    className="px-4 py-2.5 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                    className="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:bg-slate-100 cursor-pointer"
                   >
                     Cancelar
                   </button>
@@ -559,7 +641,7 @@ export const HelpRequestWizard: React.FC<HelpRequestWizardProps> = ({
                   <button
                     type="button"
                     onClick={() => setStep((prev) => (prev + 1) as 1 | 2 | 3)}
-                    className="inline-flex items-center gap-1 px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 cursor-pointer"
+                    className="inline-flex items-center gap-1 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 cursor-pointer"
                   >
                     <span>Continuar</span>
                     <ChevronRight className="w-4 h-4" />
@@ -567,10 +649,10 @@ export const HelpRequestWizard: React.FC<HelpRequestWizardProps> = ({
                 ) : (
                   <button
                     type="submit"
-                    disabled={submitting}
-                    className="px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-red-600 hover:bg-red-700 disabled:opacity-60 cursor-pointer"
+                    disabled={submitting || processingMedia}
+                    className="px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-white bg-red-600 hover:bg-red-700 disabled:opacity-60 cursor-pointer"
                   >
-                    {submitting ? 'A enviar...' : 'Publicar Pedido de Ajuda'}
+                    {submitting ? 'A enviar...' : 'Publicar Pedido'}
                   </button>
                 )}
               </div>

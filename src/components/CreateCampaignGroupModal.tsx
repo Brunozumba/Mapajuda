@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { X, Heart, Users, Lock } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { X, Heart, Users } from 'lucide-react';
 import type { AccountUser, Campaign, HelpGroup, SocialCategory } from '../types';
 import { SOCIAL_CATEGORIES } from '../services/categories';
 import { REGIONS_ANGOLA, getMunicipalitiesForProvince } from '../services/territory';
@@ -51,7 +51,13 @@ export const CreateCampaignGroupModal: React.FC<CreateCampaignGroupModalProps> =
   const [itemsText, setItemsText] = useState('Arroz, fuba, óleo alimentar, roupas');
   const [whatsappLink, setWhatsappLink] = useState('');
 
-  if (!isOpen) return null;
+  useEffect(() => {
+    if (isOpen) {
+      setTab(initialTab);
+    }
+  }, [isOpen, initialTab]);
+
+  if (!isOpen || !currentUser || !authToken) return null;
 
   const municipalities = getMunicipalitiesForProvince(province);
 
@@ -146,33 +152,7 @@ export const CreateCampaignGroupModal: React.FC<CreateCampaignGroupModalProps> =
           </button>
         </div>
 
-        {!currentUser || !authToken ? (
-          <div className="p-8 text-center space-y-4">
-            <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-700 flex items-center justify-center mx-auto">
-              <Lock className="w-6 h-6" />
-            </div>
-            <div className="space-y-1">
-              <h3 className="text-base font-bold text-slate-950">
-                Identifique-se para publicar com segurança
-              </h3>
-              <p className="text-sm text-slate-600 max-w-md mx-auto">
-                Crie uma conta gratuita como Pessoa, ONG, Empresa ou Governo em menos de 1 minuto para criar campanhas e grupos de recolha.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                onClose();
-                onRequireAuth();
-              }}
-              className="px-5 py-2.5 rounded-xl text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 cursor-pointer"
-            >
-              Entrar ou Criar Conta
-            </button>
-          </div>
-        ) : (
-          <>
-            <div className="px-6 pt-4">
+        <div className="px-6 pt-4">
               <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl text-xs font-semibold">
                 <button
                   type="button"
@@ -467,8 +447,6 @@ export const CreateCampaignGroupModal: React.FC<CreateCampaignGroupModalProps> =
                 </button>
               </div>
             </form>
-          </>
-        )}
       </div>
     </div>
   );

@@ -820,7 +820,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
     if (!onConfirmAnonymousPin || !pinValue.trim()) return;
     const ok = await onConfirmAnonymousPin(requestId, pinValue.trim());
     if (ok) {
-      setPinFeedback('Ajuda confirmada com o seu PIN! O pino passou para Verde.');
+      setPinFeedback('Ajuda confirmada com o seu PIN! O pino passou para Azul Claro (Resolvido).');
       setPinInputOpen(false);
       setPinValue('');
     } else {
@@ -1389,6 +1389,43 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
 
                         {req.notes && (
                           <p className="text-sm text-slate-700 leading-relaxed">{req.notes}</p>
+                        )}
+
+                        {Array.isArray(req.mediaAttachments) && req.mediaAttachments.length > 0 && (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            {req.mediaAttachments.map((media) => {
+                              if (
+                                media.type === 'image' &&
+                                media.dataUrl.startsWith('data:image/')
+                              ) {
+                                return (
+                                  <img
+                                    key={media.id}
+                                    src={media.dataUrl}
+                                    alt={media.fileName || 'Fotografia anexada'}
+                                    referrerPolicy="no-referrer"
+                                    className="w-full h-36 object-cover rounded-xl border border-slate-200"
+                                  />
+                                );
+                              }
+                              if (
+                                media.type === 'video' &&
+                                media.dataUrl.startsWith('data:video/')
+                              ) {
+                                return (
+                                  <video
+                                    key={media.id}
+                                    src={media.dataUrl}
+                                    controls
+                                    playsInline
+                                    preload="metadata"
+                                    className="w-full max-h-44 rounded-xl border border-slate-200 bg-slate-950"
+                                  />
+                                );
+                              }
+                              return null;
+                            })}
+                          </div>
                         )}
 
                         {req.status === 'fulfilled' && (

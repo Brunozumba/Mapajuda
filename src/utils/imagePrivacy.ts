@@ -1,3 +1,8 @@
+import type { MediaAttachment } from '../types';
+
+const ALLOWED_VIDEO_MIMES = new Set(['video/mp4', 'video/webm', 'video/quicktime']);
+const MAX_VIDEO_BYTES = 3.5 * 1024 * 1024; // 3.5 MB cap for 3G/4G & serverless payloads
+
 /**
  * Privacy-by-Design Image Sanitizer:
  * Re-encodes any uploaded photo through an HTML <canvas> into a clean JPEG
@@ -49,4 +54,42 @@ export async function stripExifAndCompressImage(
     };
     reader.readAsDataURL(file);
   });
+}
+
+/**
+ * Validates and converts an optional image or short video file into a safe MediaAttachment.
+ * Photos always have EXIF/GPS stripped via Canvas; videos are restricted by MIME type & size.
+ */
+export async function prepareOptionalMediaAttachment(file: File): Promise<MediaAttachment> {
+  if (file.type.startsWith('image/')) {
+    const dataUrl = await stripExifAndCompressImage(file, 960, 0.76);
+    return {
+      id: `media-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      type: 'image',
+      mimeType: 'image/jpeg',
+      dataUrl,
+      fileName: file.name.slice(0, 60),
+    };
+  }
+
+  if (ALLOWED_VIDEO_MIMES.has(file.type)) {
+    if (file.size > MAX_VIDEO_BYTES) {
+      throw new Error('Vídeo demasiado grande (máximo 3,5 MB para envio rápido em rede móvel).');
+    }
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('Não foi possível ler o vídeo.'));
+      reader.onload = () => resolve(String(reader.result));
+      reader.readAsDataURL(file);
+    });
+    return {
+      id: `media-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      type: 'video',
+      mimeType: file.type,
+      dataUrl,
+      fileName: file.name.slice(0, 60),
+    };
+  }
+
+  throw new Error('Formato não suportado. Envie imagens (JPG, PNG, WebP) ou vídeos curtos (MP4, WebM, MOV).');
 }

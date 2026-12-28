@@ -605,6 +605,7 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
 };
 
 interface HomeGuideSectionsProps {
+  sdgCounts?: Record<number, number>;
   onSelectCategoryAndScroll: (category: SocialCategory) => void;
   onOpenHelpWizard: () => void;
   onOpenWantToHelpModal: () => void;
@@ -615,6 +616,7 @@ interface HomeGuideSectionsProps {
 }
 
 export const HomeGuideSections: React.FC<HomeGuideSectionsProps> = ({
+  sdgCounts = {},
   onSelectCategoryAndScroll,
   onOpenHelpWizard,
   onOpenWantToHelpModal,
@@ -657,7 +659,7 @@ export const HomeGuideSections: React.FC<HomeGuideSectionsProps> = ({
             <p className="text-sm font-bold text-blue-800 tabular-nums">03. Entidades Verificadas no terreno</p>
             <h3 className="text-lg font-bold text-slate-950">Voluntários e ONGs resolvem</h3>
             <p className="text-sm text-slate-600 leading-relaxed">
-              Vizinhos anónimos, ONGs, Igrejas, Cooperativas, Empresas e Administrações Municipais assumem casos (Laranja) e comprovam a conclusão (Verde) com transparência.
+              Vizinhos anónimos, ONGs, Igrejas, Cooperativas, Empresas e Administrações Municipais assumem casos (Laranja) e comprovam a conclusão (Azul Claro) com transparência.
             </p>
           </div>
         </div>
@@ -726,6 +728,7 @@ export const HomeGuideSections: React.FC<HomeGuideSectionsProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3.5">
           {UN_SDGS_ANGOLA.map((sdg) => {
             const clickable = Boolean(sdg.linkedCategory);
+            const registeredCount = sdgCounts[sdg.number] ?? 0;
             return (
               <div
                 key={sdg.number}
@@ -751,25 +754,36 @@ export const HomeGuideSections: React.FC<HomeGuideSectionsProps> = ({
                   <p className="text-xs text-slate-600 leading-relaxed">{sdg.angolaImpact}</p>
                 </div>
 
-                {clickable && sdg.linkedCategory ? (
-                  <button
-                    type="button"
-                    onClick={() => onSelectCategoryAndScroll(sdg.linkedCategory!)}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-slate-800 hover:text-blue-700 cursor-pointer pt-1"
-                  >
-                    <span>Ver no mapa</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={onOpenAuthModal}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-slate-800 hover:text-blue-700 cursor-pointer pt-1"
-                  >
-                    <span>Juntar parceria</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                )}
+                <div className="pt-2 border-t border-slate-200/80 space-y-2">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-base font-extrabold text-slate-950 tabular-nums">
+                      {registeredCount}
+                    </span>
+                    <span className="text-[11px] font-medium text-slate-500">
+                      {registeredCount === 1 ? 'registo no sistema' : 'registos no sistema'}
+                    </span>
+                  </div>
+
+                  {clickable && sdg.linkedCategory ? (
+                    <button
+                      type="button"
+                      onClick={() => onSelectCategoryAndScroll(sdg.linkedCategory!)}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-slate-800 hover:text-blue-700 cursor-pointer"
+                    >
+                      <span>Ver no mapa</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={onOpenAuthModal}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-slate-800 hover:text-blue-700 cursor-pointer"
+                    >
+                      <span>Juntar parceria</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
               </div>
             );
           })}

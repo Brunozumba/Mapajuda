@@ -201,6 +201,14 @@ export interface UserProfile {
   verified: boolean;
 }
 
+export interface MediaAttachment {
+  id: string;
+  type: 'image' | 'video';
+  mimeType: string;
+  dataUrl: string;
+  fileName?: string;
+}
+
 export interface HelpRequest {
   id: string;
   requesterId?: string;
@@ -215,6 +223,7 @@ export interface HelpRequest {
   urgency: UrgencyLevel;
   needs: string[];
   notes?: string;
+  mediaAttachments?: MediaAttachment[];
   country: string;
   province: string;
   municipality: string;

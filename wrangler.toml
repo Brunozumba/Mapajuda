@@ -1,0 +1,10 @@
+# MapaJuda Angola — Cloudflare Pages / Workers Configuration
+name = "mapajuda-angola"
+compatibility_date = "2025-01-01"
+compatibility_flags = ["nodejs_compat"]
+pages_build_output_dir = "dist"
+
+[vars]
+# Non-secret defaults (override secrets via Cloudflare Dashboard > Settings > Environment Variables)
+APP_URL = ""
+ALLOWED_ORIGIN = ""
