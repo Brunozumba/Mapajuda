@@ -62,6 +62,8 @@ interface InteractiveMapProps {
   focusedPoint?: DistributionPoint | null;
   externalCategoryFilter?: SocialCategory | 'all' | null;
   externalScopeFilter?: FeedScope | null;
+  sectionTitle?: string;
+  sectionSubtitle?: string;
 }
 
 function createCirclePolygon(lng: number, lat: number, radiusMeters = 600, steps = 40) {
@@ -278,6 +280,8 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
   focusedPoint,
   externalCategoryFilter,
   externalScopeFilter,
+  sectionTitle,
+  sectionSubtitle,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedProvince, setSelectedProvince] = useState<string>('all');
@@ -837,10 +841,11 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-4 border-b border-slate-200">
         <div className="space-y-1 max-w-2xl">
           <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-950">
-            Mapa colaborativo em tempo real — Angola
+            {sectionTitle?.trim() || 'Mapa colaborativo em tempo real — Angola'}
           </h2>
           <p className="text-sm sm:text-base text-slate-600">
-            Pesquise o seu município à esquerda e clique em qualquer pino colorido no mapa ao lado para ajudar, partilhar no WhatsApp ou ver o impacto resolvido.
+            {sectionSubtitle?.trim() ||
+              'Pesquise o seu município à esquerda e clique em qualquer pino colorido no mapa ao lado para ajudar, partilhar no WhatsApp ou ver o impacto resolvido.'}
           </p>
         </div>
 

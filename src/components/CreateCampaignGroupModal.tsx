@@ -4,6 +4,11 @@ import type { AccountUser, Campaign, HelpGroup, SocialCategory } from '../types'
 import { SOCIAL_CATEGORIES } from '../services/categories';
 import { REGIONS_ANGOLA, getMunicipalitiesForProvince } from '../services/territory';
 import { mapaJudaApi } from '../services/api';
+import { useFirebase } from '../context/FirebaseProvider';
+import {
+  createCampaignInFirestore,
+  createHelpGroupInFirestore,
+} from '../services/firestoreService';
 
 interface CreateCampaignGroupModalProps {
   isOpen: boolean;
@@ -32,6 +37,7 @@ export const CreateCampaignGroupModal: React.FC<CreateCampaignGroupModalProps> =
   const [municipality, setMunicipality] = useState(currentUser?.municipality || 'Cazenga');
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const { firebaseUser } = useFirebase();
 
   // Campaign fields
   const [campTitle, setCampTitle] = useState('');
@@ -57,7 +63,7 @@ export const CreateCampaignGroupModal: React.FC<CreateCampaignGroupModalProps> =
     }
   }, [isOpen, initialTab]);
 
-  if (!isOpen || !currentUser || !authToken) return null;
+  if (!isOpen || (!currentUser && !firebaseUser) || (!authToken && !firebaseUser)) return null;
 
   const municipalities = getMunicipalitiesForProvince(province);
 
@@ -69,7 +75,7 @@ export const CreateCampaignGroupModal: React.FC<CreateCampaignGroupModalProps> =
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!authToken) {
+    if (!authToken && !firebaseUser) {
       onRequireAuth();
       return;
     }
@@ -77,26 +83,32 @@ export const CreateCampaignGroupModal: React.FC<CreateCampaignGroupModalProps> =
     setIsSubmitting(true);
 
     try {
+      const useFirestoreDirect = Boolean(firebaseUser && (!authToken || authToken === 'firebase'));
       if (tab === 'campaign') {
-        const res = await mapaJudaApi.createCampaign(
-          {
-            category,
-            title: campTitle,
-            description: campDesc,
-            organizationName: currentUser?.organizationName || currentUser?.name,
-            financialGoal: Number(financialGoal) || 500000,
-            foodGoalUnits: Number(foodGoalUnits) || 100,
-            foodUnitLabel,
-            province,
-            municipality,
-            expectedBeneficiaries: Number(beneficiaries) || 200,
-            startDate: startDate || undefined,
-            endDate: endDate || undefined,
-            collectionPoint: collectionPoint.trim() || undefined,
-          },
-          authToken
-        );
-        onCampaignCreated(res.campaign);
+        const campaignPayload = {
+          category,
+          title: campTitle,
+          description: campDesc,
+          organizationName:
+            currentUser?.organizationName ||
+            currentUser?.name ||
+            firebaseUser?.displayName ||
+            'Parceiro MapaJuda',
+          financialGoal: Number(financialGoal) || 500000,
+          foodGoalUnits: Number(foodGoalUnits) || 100,
+          foodUnitLabel,
+          province,
+          municipality,
+          expectedBeneficiaries: Number(beneficiaries) || 200,
+          startDate: startDate || undefined,
+          endDate: endDate || undefined,
+          collectionPoint: collectionPoint.trim() || undefined,
+        };
+        const createdCampaign = useFirestoreDirect && firebaseUser
+          ? await createCampaignInFirestore(campaignPayload, firebaseUser.uid)
+          : (await mapaJudaApi.createCampaign(campaignPayload, authToken || '')).campaign;
+
+        onCampaignCreated(createdCampaign);
         setCampTitle('');
         setCampDesc('');
         setCollectionPoint('');
@@ -106,20 +118,42 @@ export const CreateCampaignGroupModal: React.FC<CreateCampaignGroupModalProps> =
           .split(',')
           .map((s) => s.trim())
           .filter(Boolean);
-        const res = await mapaJudaApi.createHelpGroup(
-          {
-            category,
-            name: groupName,
-            description: groupDesc,
-            province,
-            municipality,
-            meetingPoint,
-            itemsCollecting,
-            whatsappLink: whatsappLink.trim() || undefined,
-          },
-          authToken
-        );
-        onGroupCreated(res.group);
+        const createdGroup = useFirestoreDirect && firebaseUser
+          ? await createHelpGroupInFirestore(
+              {
+                category,
+                name: groupName,
+                description: groupDesc,
+                organizerName:
+                  currentUser?.organizationName ||
+                  currentUser?.name ||
+                  firebaseUser.displayName ||
+                  'Organizador',
+                organizerRole: currentUser?.role || 'cidadao',
+                province,
+                municipality,
+                meetingPoint,
+                itemsCollecting,
+              },
+              firebaseUser.uid
+            )
+          : (
+              await mapaJudaApi.createHelpGroup(
+                {
+                  category,
+                  name: groupName,
+                  description: groupDesc,
+                  province,
+                  municipality,
+                  meetingPoint,
+                  itemsCollecting,
+                  whatsappLink: whatsappLink.trim() || undefined,
+                },
+                authToken || ''
+              )
+            ).group;
+
+        onGroupCreated(createdGroup);
         setGroupName('');
         setGroupDesc('');
         setMeetingPoint('');

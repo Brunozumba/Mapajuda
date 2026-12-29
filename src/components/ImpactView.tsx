@@ -10,6 +10,8 @@ interface ImpactViewProps {
   organizations: Organization[];
   helpRequests: HelpRequest[];
   currentCurrency: string;
+  sectionTitle?: string;
+  sectionSubtitle?: string;
 }
 
 export const ImpactView: React.FC<ImpactViewProps> = ({
@@ -17,6 +19,8 @@ export const ImpactView: React.FC<ImpactViewProps> = ({
   organizations = [],
   helpRequests = [],
   currentCurrency,
+  sectionTitle,
+  sectionSubtitle,
 }) => {
   const handleDownloadCsv = () => {
     const headers = ['ID', 'Categoria', 'Provincia', 'Municipio', 'Pessoas', 'Urgencia', 'Estado'];
@@ -52,10 +56,11 @@ export const ImpactView: React.FC<ImpactViewProps> = ({
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-slate-200">
         <div className="space-y-1.5 max-w-2xl">
           <h1 className="text-2xl sm:text-3xl font-bold text-slate-950">
-            Transparência e Rede de Organizações
+            {sectionTitle?.trim() || 'Transparência e Rede de Organizações'}
           </h1>
           <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
-            Acompanhe os pedidos abertos por área social em Angola, os fundos mobilizados e as entidades parceiras verificadas.
+            {sectionSubtitle?.trim() ||
+              'Acompanhe os pedidos abertos por área social em Angola, os fundos mobilizados e as entidades parceiras verificadas.'}
           </p>
         </div>
 

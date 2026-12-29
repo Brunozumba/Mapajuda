@@ -11,15 +11,26 @@ import type {
   HelpGroup,
   SiteConfig,
   AuditLog,
+  AdminBroadcast,
+  StaffMember,
+  VisitAnalyticsSummary,
 } from '../types';
 import {
   DEFAULT_LEGAL_UPDATED,
   DEFAULT_PRIVACY_POLICY_TEXT,
   DEFAULT_TERMS_OF_USE_TEXT,
 } from '../services/legalDefaults.ts';
+import {
+  ALL_STAFF_PERMISSIONS,
+  DEFAULT_PAGE_TEXTS,
+} from '../services/pageTextDefaults.ts';
 
 export interface StoredAccount extends AccountUser {
   passwordHash: string;
+}
+
+export interface StoredStaffMember extends StaffMember {
+  passwordHash?: string;
 }
 
 export interface MapaJudaDatabaseState {
@@ -34,6 +45,9 @@ export interface MapaJudaDatabaseState {
   helpGroups: HelpGroup[];
   accounts: StoredAccount[];
   auditLogs: AuditLog[];
+  broadcasts: AdminBroadcast[];
+  staffMembers: StoredStaffMember[];
+  analytics: VisitAnalyticsSummary;
   siteConfig: SiteConfig;
   adminPasswordHash: string | null;
 }
@@ -1060,6 +1074,85 @@ export function createInitialSeedData(): MapaJudaDatabaseState {
     legalLastUpdated: DEFAULT_LEGAL_UPDATED,
     privacyPolicyText: DEFAULT_PRIVACY_POLICY_TEXT,
     termsOfUseText: DEFAULT_TERMS_OF_USE_TEXT,
+    pageTexts: { ...DEFAULT_PAGE_TEXTS },
+  };
+
+  const broadcasts: AdminBroadcast[] = [
+    {
+      id: 'bc-welcome-1',
+      type: 'announcement',
+      placement: 'top_banner',
+      targetPage: 'all',
+      title: 'Rede Nacional 24h Ativa',
+      message:
+        'Todas as 18 províncias de Angola conectadas — pedidos anónimos e alertas comunitários com proteção total de dados.',
+      ctaLabel: 'Ver Mapa',
+      ctaUrl: '#map',
+      priority: 'normal',
+      active: false,
+      createdBy: 'Gestão MapaJuda',
+      createdAt: hoursAgo(24),
+      updatedAt: hoursAgo(24),
+    },
+  ];
+
+  const staffMembers: StoredStaffMember[] = [
+    {
+      id: 'staff-root-1',
+      name: 'Coordenação Geral MapaJuda',
+      email: 'brunoleonardo1008@gmail.com',
+      department: 'Direção & Operações',
+      accessLevel: 'super_admin',
+      permissions: [...ALL_STAFF_PERMISSIONS],
+      status: 'active',
+      addedBy: 'Sistema',
+      createdAt: hoursAgo(72),
+    },
+  ];
+
+  const daysAgoDate = (d: number) => {
+    const dt = new Date(now.getTime() - d * 24 * 3600 * 1000);
+    return dt.toISOString().slice(0, 10);
+  };
+
+  const analytics: VisitAnalyticsSummary = {
+    totalVisits: 142,
+    uniqueVisitors: 86,
+    todayVisits: 18,
+    byPage: {
+      home: 48,
+      map: 41,
+      safety: 19,
+      points: 14,
+      campaigns: 11,
+      volunteers: 5,
+      impact: 4,
+    },
+    dailyHistory: [
+      { date: daysAgoDate(6), visits: 14 },
+      { date: daysAgoDate(5), visits: 19 },
+      { date: daysAgoDate(4), visits: 22 },
+      { date: daysAgoDate(3), visits: 17 },
+      { date: daysAgoDate(2), visits: 28 },
+      { date: daysAgoDate(1), visits: 24 },
+      { date: daysAgoDate(0), visits: 18 },
+    ],
+    recentEvents: [
+      {
+        id: 'evt-seed-1',
+        page: 'map',
+        event: 'page_view',
+        visitorHash: 'anon-luanda',
+        timestamp: hoursAgo(1),
+      },
+      {
+        id: 'evt-seed-2',
+        page: 'campaigns',
+        event: 'page_view',
+        visitorHash: 'anon-benguela',
+        timestamp: hoursAgo(2),
+      },
+    ],
   };
 
   return {
@@ -1074,6 +1167,9 @@ export function createInitialSeedData(): MapaJudaDatabaseState {
     helpGroups,
     accounts,
     auditLogs,
+    broadcasts,
+    staffMembers,
+    analytics,
     siteConfig,
     adminPasswordHash: null,
   };

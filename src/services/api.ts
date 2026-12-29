@@ -17,6 +17,13 @@ import type {
   SiteConfig,
   SocialCategory,
   AuditLog,
+  AccountModerationStatus,
+  AdminBroadcast,
+  StaffMember,
+  StaffAccessLevel,
+  StaffPermission,
+  VisitAnalyticsSummary,
+  UrgencyLevel,
 } from '../types';
 import { createInitialSeedData } from '../server/seedData';
 
@@ -32,6 +39,7 @@ export interface BootstrapPayload {
   volunteers: Volunteer[];
   volunteerTasks: VolunteerTask[];
   helpGroups: HelpGroup[];
+  broadcasts?: AdminBroadcast[];
   siteConfig: SiteConfig;
   metrics: ImpactMetrics;
   storageEngine?: string;
@@ -60,6 +68,11 @@ export interface AdminOverviewPayload {
   helpGroups: HelpGroup[];
   distributionPoints: DistributionPoint[];
   donations: Donation[];
+  volunteers?: Volunteer[];
+  surpluses?: FoodSurplus[];
+  broadcasts: AdminBroadcast[];
+  staffMembers: StaffMember[];
+  analytics: VisitAnalyticsSummary;
   auditLogs: AuditLog[];
   siteConfig: SiteConfig;
 }
@@ -291,9 +304,42 @@ export const mapaJudaApi = {
     );
   },
 
+  // --- Visit Tracking ---
+  async trackVisit(page: string, event = 'page_view', visitorId?: string) {
+    try {
+      await requestJson<{ ok: boolean }>('/api/analytics/visit', {
+        method: 'POST',
+        body: JSON.stringify({ page, event, visitorId }),
+      });
+    } catch {
+      // Non-blocking telemetry
+    }
+  },
+
   // --- Super Admin Console API ---
   async getAdminOverview(token: string): Promise<AdminOverviewPayload> {
     return requestJson<AdminOverviewPayload>('/api/admin/overview', undefined, token);
+  },
+
+  async adminCreateRequest(
+    payload: {
+      safeDisplayName: string;
+      category: SocialCategory;
+      urgency: UrgencyLevel;
+      province: string;
+      municipality: string;
+      neighborhood?: string;
+      householdTotal?: number;
+      notes?: string;
+      status?: RequestStatus;
+    },
+    token: string
+  ) {
+    return requestJson<{ request: HelpRequest }>(
+      '/api/admin/requests',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    );
   },
 
   async adminUpdateRequest(
@@ -301,6 +347,11 @@ export const mapaJudaApi = {
     patch: {
       safeDisplayName?: string;
       notes?: string;
+      category?: SocialCategory;
+      urgency?: UrgencyLevel;
+      province?: string;
+      municipality?: string;
+      neighborhood?: string;
       status?: RequestStatus;
       spamReportsCount?: number;
     },
@@ -321,6 +372,22 @@ export const mapaJudaApi = {
     );
   },
 
+  async adminCreateSupportPoint(payload: Partial<DistributionPoint>, token: string) {
+    return requestJson<{ point: DistributionPoint }>(
+      '/api/admin/support-points',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    );
+  },
+
+  async adminUpdateSupportPoint(id: string, patch: Partial<DistributionPoint>, token: string) {
+    return requestJson<{ point: DistributionPoint }>(
+      `/api/admin/support-points/${encodeURIComponent(id)}`,
+      { method: 'PATCH', body: JSON.stringify(patch) },
+      token
+    );
+  },
+
   async adminDeleteSupportPoint(id: string, token: string) {
     return requestJson<{ ok: boolean }>(
       `/api/admin/support-points/${encodeURIComponent(id)}`,
@@ -329,10 +396,23 @@ export const mapaJudaApi = {
     );
   },
 
-  async adminUpdateCampaign(id: string, status: Campaign['status'], token: string) {
+  async adminCreateCampaign(payload: Partial<Campaign>, token: string) {
+    return requestJson<{ campaign: Campaign }>(
+      '/api/admin/campaigns',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    );
+  },
+
+  async adminUpdateCampaign(
+    id: string,
+    patch: Campaign['status'] | Partial<Campaign>,
+    token: string
+  ) {
+    const body = typeof patch === 'string' ? { status: patch } : patch;
     return requestJson<{ campaign: Campaign }>(
       `/api/admin/campaigns/${encodeURIComponent(id)}`,
-      { method: 'PATCH', body: JSON.stringify({ status }) },
+      { method: 'PATCH', body: JSON.stringify(body) },
       token
     );
   },
@@ -345,6 +425,22 @@ export const mapaJudaApi = {
     );
   },
 
+  async adminCreateGroup(payload: Partial<HelpGroup>, token: string) {
+    return requestJson<{ group: HelpGroup }>(
+      '/api/admin/groups',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    );
+  },
+
+  async adminUpdateGroup(id: string, patch: Partial<HelpGroup>, token: string) {
+    return requestJson<{ group: HelpGroup }>(
+      `/api/admin/groups/${encodeURIComponent(id)}`,
+      { method: 'PATCH', body: JSON.stringify(patch) },
+      token
+    );
+  },
+
   async adminDeleteGroup(id: string, token: string) {
     return requestJson<{ ok: boolean }>(
       `/api/admin/groups/${encodeURIComponent(id)}`,
@@ -353,11 +449,42 @@ export const mapaJudaApi = {
     );
   },
 
+  async adminCreateAccount(
+    payload: {
+      name: string;
+      organizationName?: string;
+      email: string;
+      phone?: string;
+      password: string;
+      role: Exclude<AccountRole, 'admin'>;
+      entityType: EntityCategoryType;
+      province: string;
+      municipality: string;
+      verified?: boolean;
+    },
+    token: string
+  ) {
+    return requestJson<{ account: AccountUser }>(
+      '/api/admin/accounts',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    );
+  },
+
   async adminUpdateAccount(
     id: string,
     patch: {
+      name?: string;
+      organizationName?: string;
+      province?: string;
+      municipality?: string;
+      phone?: string;
       verified?: boolean;
       suspended?: boolean;
+      blocked?: boolean;
+      banned?: boolean;
+      moderationStatus?: AccountModerationStatus;
+      moderationReason?: string;
       role?: Exclude<AccountRole, 'admin'>;
       approvalStatus?: AccountApprovalStatus;
       entityType?: EntityCategoryType;
@@ -374,6 +501,80 @@ export const mapaJudaApi = {
   async adminDeleteAccount(id: string, token: string) {
     return requestJson<{ ok: boolean }>(
       `/api/admin/accounts/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
+      token
+    );
+  },
+
+  async adminCreateBroadcast(payload: Omit<AdminBroadcast, 'id' | 'createdAt' | 'updatedAt'>, token: string) {
+    return requestJson<{ broadcast: AdminBroadcast }>(
+      '/api/admin/broadcasts',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    );
+  },
+
+  async adminUpdateBroadcast(
+    id: string,
+    patch: Partial<Omit<AdminBroadcast, 'id' | 'createdAt'>>,
+    token: string
+  ) {
+    return requestJson<{ broadcast: AdminBroadcast }>(
+      `/api/admin/broadcasts/${encodeURIComponent(id)}`,
+      { method: 'PATCH', body: JSON.stringify(patch) },
+      token
+    );
+  },
+
+  async adminDeleteBroadcast(id: string, token: string) {
+    return requestJson<{ ok: boolean }>(
+      `/api/admin/broadcasts/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
+      token
+    );
+  },
+
+  async adminCreateStaff(
+    payload: {
+      name: string;
+      email: string;
+      department: string;
+      accessLevel: StaffAccessLevel;
+      permissions: StaffPermission[];
+      password?: string;
+    },
+    token: string
+  ) {
+    return requestJson<{ staff: StaffMember }>(
+      '/api/admin/staff',
+      { method: 'POST', body: JSON.stringify(payload) },
+      token
+    );
+  },
+
+  async adminUpdateStaff(
+    id: string,
+    patch: Partial<{
+      name: string;
+      email: string;
+      department: string;
+      accessLevel: StaffAccessLevel;
+      permissions: StaffPermission[];
+      status: 'active' | 'suspended';
+      password: string;
+    }>,
+    token: string
+  ) {
+    return requestJson<{ staff: StaffMember }>(
+      `/api/admin/staff/${encodeURIComponent(id)}`,
+      { method: 'PATCH', body: JSON.stringify(patch) },
+      token
+    );
+  },
+
+  async adminDeleteStaff(id: string, token: string) {
+    return requestJson<{ ok: boolean }>(
+      `/api/admin/staff/${encodeURIComponent(id)}`,
       { method: 'DELETE' },
       token
     );

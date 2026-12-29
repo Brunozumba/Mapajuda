@@ -28,8 +28,27 @@ import { AdminPanelView } from './components/AdminPanelView';
 import { OrganizationPanelView } from './components/OrganizationPanelView';
 import { PlatformSupportModal } from './components/PlatformSupportModal';
 import { LegalDocumentModal, type LegalDocType } from './components/LegalDocumentModal';
+import {
+  AdminTopBanner,
+  AdminInlineBroadcasts,
+  AdminPopupAndToast,
+  useBroadcastDismissals,
+} from './components/AdminBroadcastOverlay';
 import { mapaJudaApi, getFallbackBootstrap } from './services/api';
+import { DEFAULT_PAGE_TEXTS } from './services/pageTextDefaults';
 import { UN_SDGS_ANGOLA } from './services/sdgs';
+import { useFirebase } from './context/FirebaseProvider';
+import {
+  applyVolunteerTaskAtomicallyInFirestore,
+  createDistributionPointInFirestore,
+  createDonationInFirestore,
+  createHelpRequestInFirestore,
+  createVolunteerInFirestore,
+  fetchPublicFirestoreSnapshot,
+  flagSpamHelpRequestInFirestore,
+  joinHelpGroupAtomicallyInFirestore,
+  updateHelpRequestStatusInFirestore,
+} from './services/firestoreService';
 import type {
   HelpRequest,
   Organization,
@@ -44,7 +63,25 @@ import type {
   AccountUser,
   HelpGroup,
   SiteConfig,
+  AdminBroadcast,
+  PageTextsConfig,
 } from './types';
+
+function getAnonymousSessionVisitorId(): string {
+  if (typeof window === 'undefined') return 'vis_ssr';
+  const key = 'mapajuda_anon_visit_id';
+  try {
+    let existing = window.sessionStorage.getItem(key);
+    if (!existing) {
+      const rand = Math.random().toString(36).slice(2, 10);
+      existing = `vis_${Date.now().toString(36)}_${rand}`;
+      window.sessionStorage.setItem(key, existing);
+    }
+    return existing;
+  } catch {
+    return `vis_${Date.now().toString(36)}`;
+  }
+}
 
 function readInitialRoute(): { tab: string; legalDoc: LegalDocType | null } {
   if (typeof window === 'undefined') return { tab: 'map', legalDoc: null };
@@ -67,9 +104,20 @@ export default function App() {
   );
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
 
-  // In-memory Auth Session (never stored in localStorage)
+  // In-memory Auth Session + Firebase Auth sync
+  const { authReady, firebaseUser, firebaseAccount, signOutFirebase } = useFirebase();
   const [authToken, setAuthToken] = useState<string | null>(null);
   const [currentUser, setCurrentUser] = useState<AccountUser | null>(null);
+
+  useEffect(() => {
+    if (firebaseAccount && (!authToken || authToken === 'firebase')) {
+      setCurrentUser(firebaseAccount);
+      setAuthToken('firebase');
+    } else if (!firebaseAccount && authToken === 'firebase') {
+      setCurrentUser(null);
+      setAuthToken(null);
+    }
+  }, [firebaseAccount, authToken]);
 
   // Domain Data State
   const [helpRequests, setHelpRequests] = useState<HelpRequest[]>(initialData.helpRequests);
@@ -83,7 +131,9 @@ export default function App() {
   const [volunteers, setVolunteers] = useState<Volunteer[]>(initialData.volunteers);
   const [tasks, setTasks] = useState<VolunteerTask[]>(initialData.volunteerTasks);
   const [siteConfig, setSiteConfig] = useState<SiteConfig>(initialData.siteConfig);
+  const [broadcasts, setBroadcasts] = useState<AdminBroadcast[]>(initialData.broadcasts || []);
   const [metrics, setMetrics] = useState<ImpactMetrics>(initialData.metrics);
+  const { dismissedIds, dismiss: dismissBroadcast } = useBroadcastDismissals();
 
   // Modals & Cross-section Focus
   const [isHelpWizardOpen, setIsHelpWizardOpen] = useState(false);
@@ -166,33 +216,132 @@ export default function App() {
   const syncFromBackend = useCallback(async () => {
     setIsSyncing(true);
     try {
-      const [config, data] = await Promise.all([
+      const [config, data, fsSnap] = await Promise.all([
         mapaJudaApi.getConfig(),
         mapaJudaApi.getBootstrap(),
+        authReady ? fetchPublicFirestoreSnapshot().catch(() => null) : Promise.resolve(null),
       ]);
       if (config.mapboxToken) {
         setMapboxToken(config.mapboxToken);
       }
-      setHelpRequests(data.helpRequests);
+      const mergeById = <T extends { id: string }>(primary: T[], secondary: T[]): T[] => {
+        const seen = new Set<string>();
+        const out: T[] = [];
+        for (const item of [...primary, ...secondary]) {
+          if (!seen.has(item.id)) {
+            seen.add(item.id);
+            out.push(item);
+          }
+        }
+        return out;
+      };
+      setHelpRequests(
+        fsSnap ? mergeById(fsSnap.helpRequests, data.helpRequests) : data.helpRequests
+      );
       setOrganizations(data.organizations);
-      setDistributionPoints(data.distributionPoints);
+      setDistributionPoints(
+        fsSnap
+          ? mergeById(fsSnap.distributionPoints, data.distributionPoints)
+          : data.distributionPoints
+      );
       setSurpluses(data.surpluses);
-      setCampaigns(data.campaigns);
-      setHelpGroups(data.helpGroups || []);
-      setVolunteers(data.volunteers);
-      setTasks(data.volunteerTasks);
-      if (data.siteConfig) setSiteConfig(data.siteConfig);
+      setCampaigns(fsSnap ? mergeById(fsSnap.campaigns, data.campaigns) : data.campaigns);
+      setHelpGroups(
+        fsSnap
+          ? mergeById(fsSnap.helpGroups, data.helpGroups || [])
+          : data.helpGroups || []
+      );
+      setVolunteers(
+        fsSnap ? mergeById(fsSnap.volunteers, data.volunteers) : data.volunteers
+      );
+      setTasks(
+        fsSnap ? mergeById(fsSnap.volunteerTasks, data.volunteerTasks) : data.volunteerTasks
+      );
+      if (data.siteConfig) {
+        const mergedPageTexts: PageTextsConfig = {
+          ...DEFAULT_PAGE_TEXTS,
+          ...(data.siteConfig.pageTexts || {}),
+          ...(fsSnap?.siteSettingsPatch?.pageTexts || {}),
+        };
+        const mergedConfig: SiteConfig = {
+          ...data.siteConfig,
+          ...(fsSnap?.siteSettingsPatch || {}),
+          pageTexts: mergedPageTexts,
+          platformSupport: {
+            ...data.siteConfig.platformSupport,
+            ...(fsSnap?.siteSettingsPatch?.platformSupport || {}),
+            transparencyReports:
+              fsSnap && fsSnap.transparencyReports.length > 0
+                ? mergeById(
+                    fsSnap.transparencyReports,
+                    data.siteConfig.platformSupport.transparencyReports
+                  )
+                : data.siteConfig.platformSupport.transparencyReports,
+          },
+        };
+        setSiteConfig(mergedConfig);
+      }
+      setBroadcasts(
+        fsSnap
+          ? mergeById(fsSnap.broadcasts || [], data.broadcasts || [])
+          : data.broadcasts || []
+      );
       setMetrics(data.metrics);
     } finally {
       setIsSyncing(false);
     }
-  }, []);
+  }, [authReady]);
 
   useEffect(() => {
+    if (!authReady) return;
     syncFromBackend();
-    const timer = window.setInterval(syncFromBackend, 25000);
+    const timer = window.setInterval(syncFromBackend, 45000);
     return () => window.clearInterval(timer);
-  }, [syncFromBackend]);
+  }, [authReady, syncFromBackend]);
+
+  // Anonymous visit & navigation analytics (Privacy-by-Design: no PII, random session ID only)
+  useEffect(() => {
+    if (activeTab === 'admin') return;
+    const visitorId = getAnonymousSessionVisitorId();
+    mapaJudaApi.trackVisit(activeTab, 'page_view', visitorId).catch(() => {
+      // Non-blocking telemetry
+    });
+  }, [activeTab]);
+
+  const resolvedPageTexts = useMemo<PageTextsConfig>(
+    () => ({
+      ...DEFAULT_PAGE_TEXTS,
+      ...(siteConfig.pageTexts || {}),
+    }),
+    [siteConfig.pageTexts]
+  );
+
+  const handleBroadcastNavigation = useCallback(
+    (target: string) => {
+      const normalized = target.trim().toLowerCase();
+      if (normalized === '#help' || normalized === '/pedir-ajuda') {
+        setIsHelpWizardOpen(true);
+      } else if (normalized === '#donate' || normalized === '/doar') {
+        setSelectedCampaignId(undefined);
+        setIsDonationModalOpen(true);
+      } else if (normalized === '#support' || normalized === '/apoiar') {
+        setIsPlatformSupportOpen(true);
+      } else if (normalized === '#safety' || normalized === '/seguranca') {
+        navigateTab('safety');
+      } else if (normalized === '#points' || normalized === '/pontos') {
+        navigateTab('points');
+      } else if (normalized === '#campaigns' || normalized === '/campanhas') {
+        navigateTab('campaigns');
+      } else if (normalized === '#volunteers' || normalized === '/voluntarios') {
+        navigateTab('volunteers');
+      } else if (normalized === '#impact' || normalized === '/impacto') {
+        navigateTab('impact');
+      } else if (normalized === '#map' || normalized === '/') {
+        scrollToMapSection('all', 'all');
+      }
+    },
+    [navigateTab]
+  );
 
   const scrollToMapSection = (scope?: FeedScope, category?: SocialCategory | 'all') => {
     setActiveTab('map');
@@ -250,7 +399,10 @@ export default function App() {
 
   const handleLogout = async () => {
     try {
-      if (authToken) {
+      if (firebaseUser) {
+        await signOutFirebase();
+      }
+      if (authToken && authToken !== 'firebase') {
         await mapaJudaApi.logout(authToken);
       }
     } catch {
@@ -268,9 +420,24 @@ export default function App() {
     payload: Partial<HelpRequest> & { contactPhone?: string }
   ): Promise<string | void> => {
     try {
-      const { request, trackingCode } = await mapaJudaApi.createHelpRequest(payload);
-      setHelpRequests((prev) => [request, ...prev]);
-      const pinCode = trackingCode || request.trackingCode;
+      let createdReq: HelpRequest;
+      let pinCode: string | undefined;
+      const hasMedia = Array.isArray(payload.mediaAttachments) && payload.mediaAttachments.length > 0;
+      const isBasicBackendSession = Boolean(authToken && authToken !== 'firebase');
+
+      if (!hasMedia && !isBasicBackendSession) {
+        // Persist directly to Firestore for BOTH verified Google users AND 100% anonymous citizens
+        createdReq = await createHelpRequestInFirestore(
+          payload,
+          firebaseUser?.emailVerified ? firebaseUser.uid : null
+        );
+        pinCode = createdReq.trackingCode;
+      } else {
+        const res = await mapaJudaApi.createHelpRequest(payload);
+        createdReq = res.request;
+        pinCode = res.trackingCode || res.request.trackingCode;
+      }
+      setHelpRequests((prev) => [createdReq, ...prev.filter((r) => r.id !== createdReq.id)]);
       const toastByCat =
         payload.category === 'seguranca'
           ? `Denúncia de Segurança Pública (CISP 111) registada.${pinCode ? ` PIN: ${pinCode}` : ''}`
@@ -301,7 +468,11 @@ export default function App() {
 
   const handleReportSpam = async (requestId: string) => {
     try {
-      await mapaJudaApi.reportSpam(requestId);
+      if (firebaseUser?.emailVerified && requestId.startsWith('req_fb_')) {
+        await flagSpamHelpRequestInFirestore(requestId);
+      } else {
+        await mapaJudaApi.reportSpam(requestId);
+      }
       showToast('Registo sinalizado para revisão da equipa de moderação.');
       syncFromBackend();
     } catch {
@@ -311,8 +482,10 @@ export default function App() {
 
   const handleCreateSupportPoint = async (payload: Partial<DistributionPoint>) => {
     try {
-      const { point } = await mapaJudaApi.createSupportPoint(payload);
-      setDistributionPoints((prev) => [point, ...prev]);
+      const point = firebaseUser?.emailVerified
+        ? await createDistributionPointInFirestore(payload, firebaseUser.uid)
+        : (await mapaJudaApi.createSupportPoint(payload)).point;
+      setDistributionPoints((prev) => [point, ...prev.filter((p) => p.id !== point.id)]);
       showToast(`Ponto de apoio "${point.name}" publicado no MapaJuda.`);
       syncFromBackend();
     } catch {
@@ -322,7 +495,11 @@ export default function App() {
 
   const handleDonationComplete = async (donation: Partial<Donation>) => {
     try {
-      await mapaJudaApi.createDonation(donation);
+      if (firebaseUser?.emailVerified) {
+        await createDonationInFirestore(donation, firebaseUser.uid);
+      } else {
+        await mapaJudaApi.createDonation(donation);
+      }
       showToast('Doação registada com sucesso! Obrigado pela solidariedade.');
       syncFromBackend();
     } catch {
@@ -345,7 +522,13 @@ export default function App() {
 
   const handleMarkRequestFulfilled = async (requestId: string) => {
     try {
-      await mapaJudaApi.updateRequestStatus(requestId, 'fulfilled');
+      if (firebaseUser?.emailVerified && requestId.startsWith('req_fb_')) {
+        await updateHelpRequestStatusInFirestore(requestId, 'fulfilled', firebaseUser.uid, {
+          resolutionSummary: 'Caso marcado como atendido na rede MapaJuda.',
+        });
+      } else {
+        await mapaJudaApi.updateRequestStatus(requestId, 'fulfilled');
+      }
       showToast('Caso marcado como atendido. Obrigado por ajudar!');
       syncFromBackend();
     } catch {
@@ -355,12 +538,19 @@ export default function App() {
 
   const handleConfirmOfferHelp = async () => {
     if (!helpingRequest) return;
+    const actorName =
+      currentUser?.organizationName || currentUser?.name || 'Voluntário da Rede MapaJuda';
     try {
-      await mapaJudaApi.updateRequestStatus(
-        helpingRequest.id,
-        'in_progress',
-        currentUser?.organizationName || currentUser?.name || 'Voluntário da Rede MapaJuda'
-      );
+      if (firebaseUser?.emailVerified && helpingRequest.id.startsWith('req_fb_')) {
+        await updateHelpRequestStatusInFirestore(
+          helpingRequest.id,
+          'in_progress',
+          firebaseUser.uid,
+          { matchedOrgName: actorName }
+        );
+      } else {
+        await mapaJudaApi.updateRequestStatus(helpingRequest.id, 'in_progress', actorName);
+      }
       showToast(`Compromisso registado para apoiar ${helpingRequest.safeDisplayName}.`);
       setHelpingRequest(null);
       syncFromBackend();
@@ -371,7 +561,12 @@ export default function App() {
 
   const handleRegisterVolunteer = async (vol: Partial<Volunteer>) => {
     try {
-      await mapaJudaApi.registerVolunteer(vol);
+      if (firebaseUser?.emailVerified) {
+        const created = await createVolunteerInFirestore(vol, firebaseUser.uid);
+        setVolunteers((prev) => [created, ...prev.filter((v) => v.id !== created.id)]);
+      } else {
+        await mapaJudaApi.registerVolunteer(vol);
+      }
       showToast('Inscrição como voluntário concluída com sucesso!');
       syncFromBackend();
     } catch {
@@ -381,7 +576,15 @@ export default function App() {
 
   const handleApplyTask = async (taskId: string) => {
     try {
-      await mapaJudaApi.applyToTask(taskId);
+      if (firebaseUser?.emailVerified && taskId.startsWith('task_fb_')) {
+        await applyVolunteerTaskAtomicallyInFirestore(
+          taskId,
+          firebaseUser.uid,
+          currentUser?.name || firebaseUser.displayName || 'Voluntário'
+        );
+      } else {
+        await mapaJudaApi.applyToTask(taskId);
+      }
       showToast('Candidatura confirmada na missão comunitária!');
       syncFromBackend();
     } catch {
@@ -391,9 +594,21 @@ export default function App() {
 
   const handleJoinHelpGroup = async (groupId: string) => {
     try {
-      const { group } = await mapaJudaApi.joinHelpGroup(groupId);
-      setHelpGroups((prev) => prev.map((g) => (g.id === group.id ? group : g)));
-      showToast(`Entrou no grupo "${group.name}". Partilhe para convidar mais pessoas!`);
+      if (firebaseUser?.emailVerified && groupId.startsWith('grp_fb_')) {
+        await joinHelpGroupAtomicallyInFirestore(
+          groupId,
+          firebaseUser.uid,
+          currentUser?.name || firebaseUser.displayName || 'Voluntário'
+        );
+        setHelpGroups((prev) =>
+          prev.map((g) => (g.id === groupId ? { ...g, membersCount: g.membersCount + 1 } : g))
+        );
+        showToast('Entrou no grupo com sucesso! Partilhe para convidar mais pessoas.');
+      } else {
+        const { group } = await mapaJudaApi.joinHelpGroup(groupId);
+        setHelpGroups((prev) => prev.map((g) => (g.id === group.id ? group : g)));
+        showToast(`Entrou no grupo "${group.name}". Partilhe para convidar mais pessoas!`);
+      }
     } catch {
       showToast('Não foi possível entrar no grupo agora.');
     }
@@ -455,14 +670,36 @@ export default function App() {
         onOpenHelpWizard={() => setIsHelpWizardOpen(true)}
       />
 
+      {/* Live Admin Broadcast Top Banner (public views only) */}
+      {activeTab !== 'admin' && (
+        <AdminTopBanner
+          broadcasts={broadcasts}
+          currentPage={activeTab}
+          dismissedIds={dismissedIds}
+          onDismiss={dismissBroadcast}
+          onNavigateAction={handleBroadcastNavigation}
+        />
+      )}
+
       {/* Main Content */}
       <main className="flex-1">
+        {activeTab !== 'admin' && (
+          <AdminInlineBroadcasts
+            broadcasts={broadcasts}
+            currentPage={activeTab}
+            dismissedIds={dismissedIds}
+            onDismiss={dismissBroadcast}
+            onNavigateAction={handleBroadcastNavigation}
+          />
+        )}
+
         {activeTab === 'map' && (
           <>
             <HomeHero
               metrics={metrics}
               activeRequestsCount={helpRequests.length}
               supportPointsCount={distributionPoints.length}
+              pageTexts={resolvedPageTexts}
               onOpenHelpWizard={() => setIsHelpWizardOpen(true)}
               onOpenWantToHelpModal={() => setIsWantToHelpOpen(true)}
               onOpenReportModal={openReportModalFor}
@@ -508,6 +745,8 @@ export default function App() {
               focusedPoint={focusedPoint}
               externalCategoryFilter={externalCategoryFilter}
               externalScopeFilter={externalScopeFilter}
+              sectionTitle={resolvedPageTexts.mapSectionTitle}
+              sectionSubtitle={resolvedPageTexts.mapSectionSubtitle}
             />
 
             <HomeGuideSections
@@ -535,6 +774,8 @@ export default function App() {
         {activeTab === 'safety' && (
           <PublicSafetyView
             initialChannel={safetyViewChannel}
+            sectionTitle={resolvedPageTexts.safetySectionTitle}
+            sectionSubtitle={resolvedPageTexts.safetySectionSubtitle}
             safetyRequests={safetyRequests}
             waterRequests={waterRequests}
             energyRequests={energyRequests}
@@ -549,6 +790,8 @@ export default function App() {
         {activeTab === 'points' && (
           <DistributionPointsView
             distributionPoints={distributionPoints}
+            sectionTitle={resolvedPageTexts.pointsSectionTitle}
+            sectionSubtitle={resolvedPageTexts.pointsSectionSubtitle}
             onOpenMapLocation={(point) => {
               setFocusedPoint(point);
               scrollToMapSection('points');
@@ -562,6 +805,8 @@ export default function App() {
             campaigns={campaigns}
             helpGroups={helpGroups}
             currentUser={currentUser}
+            sectionTitle={resolvedPageTexts.campaignsSectionTitle}
+            sectionSubtitle={resolvedPageTexts.campaignsSectionSubtitle}
             onOpenDonationModal={(campaignId) => {
               setSelectedCampaignId(campaignId);
               setIsDonationModalOpen(true);
@@ -579,6 +824,8 @@ export default function App() {
           <VolunteerArea
             volunteers={volunteers}
             volunteerTasks={tasks}
+            sectionTitle={resolvedPageTexts.volunteersSectionTitle}
+            sectionSubtitle={resolvedPageTexts.volunteersSectionSubtitle}
             onRegisterVolunteer={handleRegisterVolunteer}
             onApplyTask={handleApplyTask}
           />
@@ -589,6 +836,8 @@ export default function App() {
             metrics={metrics}
             organizations={organizations}
             helpRequests={helpRequests}
+            sectionTitle={resolvedPageTexts.impactSectionTitle}
+            sectionSubtitle={resolvedPageTexts.impactSectionSubtitle}
             currentCurrency="AOA"
           />
         )}
@@ -619,6 +868,17 @@ export default function App() {
           />
         )}
       </main>
+
+      {/* Live Admin Broadcast Popups & Floating Notifications (public views only) */}
+      {activeTab !== 'admin' && (
+        <AdminPopupAndToast
+          broadcasts={broadcasts}
+          currentPage={activeTab}
+          dismissedIds={dismissedIds}
+          onDismiss={dismissBroadcast}
+          onNavigateAction={handleBroadcastNavigation}
+        />
+      )}
 
       {/* Modals */}
       <HelpRequestWizard
@@ -775,7 +1035,7 @@ export default function App() {
             <div className="flex flex-wrap items-center justify-center lg:justify-start gap-x-2 gap-y-1">
               <span className="font-bold text-slate-900">MapaJuda Angola</span>
               <span aria-hidden="true">·</span>
-              <span>{siteConfig.platformTagline}</span>
+              <span>{resolvedPageTexts.footerTagline || siteConfig.platformTagline}</span>
             </div>
 
             <div className="flex flex-wrap items-center justify-center gap-2.5">
@@ -812,12 +1072,13 @@ export default function App() {
                 </button>
               )}
 
-              {/* Footer Admin Button featuring the MapaJuda Site Logo Icon */}
+              {/* Footer Management Button featuring only the MapaJuda Site Logo Icon */}
               <button
                 type="button"
                 onClick={() => navigateTab('admin')}
-                title="Gerir o site completo (Super Admin MapaJuda)"
-                className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border font-semibold transition-colors cursor-pointer ${
+                aria-label="Gestão da plataforma"
+                title="MapaJuda"
+                className={`inline-flex items-center justify-center p-2 rounded-lg border transition-colors cursor-pointer ${
                   activeTab === 'admin'
                     ? 'bg-slate-950 text-white border-slate-950'
                     : 'bg-white hover:bg-slate-50 text-slate-900 border-slate-300'
@@ -838,7 +1099,6 @@ export default function App() {
                     fill="#FFFFFF"
                   />
                 </svg>
-                <span>Admin</span>
               </button>
             </div>
           </div>
@@ -870,6 +1130,11 @@ export default function App() {
               </button>
             </div>
           </div>
+          {resolvedPageTexts.footerDisclaimer && (
+            <p className="text-[11px] text-slate-400 text-center sm:text-left leading-relaxed">
+              {resolvedPageTexts.footerDisclaimer}
+            </p>
+          )}
         </div>
       </footer>
     </div>

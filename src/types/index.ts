@@ -32,6 +32,109 @@ export interface OrgTeamMember {
   addedAt: string;
 }
 
+export type AccountModerationStatus = 'active' | 'suspended' | 'blocked' | 'banned';
+
+export type StaffPermission =
+  | 'dashboard'
+  | 'requests'
+  | 'accounts'
+  | 'campaigns'
+  | 'broadcasts'
+  | 'cms'
+  | 'analytics'
+  | 'logs'
+  | 'staff'
+  | 'settings';
+
+export type StaffAccessLevel =
+  | 'super_admin'
+  | 'moderator'
+  | 'content_editor'
+  | 'support_agent'
+  | 'analyst';
+
+export interface StaffMember {
+  id: string;
+  name: string;
+  email: string;
+  department: string;
+  accessLevel: StaffAccessLevel;
+  permissions: StaffPermission[];
+  status: 'active' | 'suspended';
+  addedBy?: string;
+  lastActiveAt?: string;
+  createdAt: string;
+}
+
+export type BroadcastType = 'notification' | 'popup' | 'announcement' | 'ad' | 'cta';
+
+export type BroadcastPlacement = 'top_banner' | 'modal_popup' | 'floating_toast' | 'inline_card';
+
+export type BroadcastTargetPage =
+  | 'all'
+  | 'map'
+  | 'safety'
+  | 'points'
+  | 'campaigns'
+  | 'volunteers'
+  | 'impact';
+
+export interface AdminBroadcast {
+  id: string;
+  type: BroadcastType;
+  placement: BroadcastPlacement;
+  targetPage: BroadcastTargetPage;
+  title: string;
+  message: string;
+  ctaLabel?: string;
+  ctaUrl?: string;
+  imageUrl?: string;
+  priority: 'low' | 'normal' | 'high';
+  active: boolean;
+  createdBy?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface PageTextsConfig {
+  homeHeroBadge: string;
+  homeHeroTitle: string;
+  homeHeroSubtitle: string;
+  homePrimaryCta: string;
+  homeSecondaryCta: string;
+  mapSectionTitle: string;
+  mapSectionSubtitle: string;
+  safetySectionTitle: string;
+  safetySectionSubtitle: string;
+  pointsSectionTitle: string;
+  pointsSectionSubtitle: string;
+  campaignsSectionTitle: string;
+  campaignsSectionSubtitle: string;
+  volunteersSectionTitle: string;
+  volunteersSectionSubtitle: string;
+  impactSectionTitle: string;
+  impactSectionSubtitle: string;
+  footerTagline: string;
+  footerDisclaimer: string;
+}
+
+export interface VisitAnalyticsEvent {
+  id: string;
+  page: string;
+  event: string;
+  visitorHash?: string;
+  timestamp: string;
+}
+
+export interface VisitAnalyticsSummary {
+  totalVisits: number;
+  uniqueVisitors: number;
+  todayVisits: number;
+  byPage: Record<string, number>;
+  dailyHistory: Array<{ date: string; visits: number }>;
+  recentEvents: VisitAnalyticsEvent[];
+}
+
 export interface AccountUser {
   id: string;
   name: string;
@@ -49,6 +152,12 @@ export interface AccountUser {
   approvalStatus?: AccountApprovalStatus;
   verified: boolean;
   suspended?: boolean;
+  blocked?: boolean;
+  banned?: boolean;
+  moderationStatus?: AccountModerationStatus;
+  moderationReason?: string;
+  staffAccessLevel?: StaffAccessLevel;
+  staffPermissions?: StaffPermission[];
   teamMembers?: OrgTeamMember[];
   createdAt: string;
 }
@@ -109,6 +218,7 @@ export interface SiteConfig {
   legalLastUpdated?: string;
   privacyPolicyText?: string;
   termsOfUseText?: string;
+  pageTexts?: PageTextsConfig;
 }
 
 export type Language = 'pt' | 'en' | 'fr' | 'sw';

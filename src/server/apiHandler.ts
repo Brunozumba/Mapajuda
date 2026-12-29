@@ -1,6 +1,11 @@
 import type {
+  AccountModerationStatus,
   AccountRole,
   AccountUser,
+  AdminBroadcast,
+  BroadcastPlacement,
+  BroadcastTargetPage,
+  BroadcastType,
   Campaign,
   DistributionPoint,
   Donation,
@@ -9,12 +14,19 @@ import type {
   HelpGroup,
   HelpRequest,
   MediaAttachment,
+  PageTextsConfig,
   RequestStatus,
   SocialCategory,
+  StaffAccessLevel,
+  StaffPermission,
   UrgencyLevel,
   Volunteer,
 } from '../types';
 import { REGIONS_ANGOLA } from '../services/territory';
+import {
+  ALL_STAFF_PERMISSIONS,
+  DEFAULT_PAGE_TEXTS,
+} from '../services/pageTextDefaults';
 import {
   constantTimeStringEqual,
   extractBearerToken,
@@ -31,10 +43,12 @@ import {
 } from './edgeAuth';
 import {
   addAuditLogEdge,
+  addBroadcastAdminEdge,
   addCampaignEdge,
   addDonationEdge,
   addHelpGroupEdge,
   addHelpRequestEdge,
+  addStaffMemberAdminEdge,
   addSupportPointEdge,
   addSurplusEdge,
   addTeamMemberToAccountEdge,
@@ -45,12 +59,15 @@ import {
   batchAssumeHelpRequestsEdge,
   confirmAnonymousResolutionEdge,
   deleteAccountAdminEdge,
+  deleteBroadcastAdminEdge,
   deleteCampaignAdminEdge,
   deleteHelpGroupAdminEdge,
   deleteHelpRequestAdminEdge,
+  deleteStaffMemberAdminEdge,
   deleteSupportPointAdminEdge,
   findAccountByEmailEdge,
   findAccountByIdEdge,
+  findStaffByEmailEdge,
   getAdminOverviewEdge,
   getAdminPasswordHashEdge,
   getAuditLogsEdge,
@@ -58,6 +75,7 @@ import {
   getSiteConfigEdge,
   isNeonConfiguredEdge,
   joinHelpGroupEdge,
+  recordPageVisitEdge,
   registerAccountEdge,
   removeTeamMemberFromAccountEdge,
   reportHelpRequestSpamEdge,
@@ -66,9 +84,13 @@ import {
   sanitizeAccount,
   setAdminPasswordHashEdge,
   updateAccountAdminEdge,
+  updateBroadcastAdminEdge,
   updateCampaignAdminEdge,
+  updateHelpGroupAdminEdge,
   updateHelpRequestStatusEdge,
   updateSiteConfigAdminEdge,
+  updateStaffMemberAdminEdge,
+  updateSupportPointAdminEdge,
 } from './edgeDb';
 
 const VALID_CATEGORIES = new Set<SocialCategory>([
@@ -470,6 +492,17 @@ export async function handleApiRequest(request: Request, env: RuntimeEnv): Promi
       return jsonResponse({ token, user }, 201, corsHeaders);
     }
 
+    // --- Public Visit Analytics Endpoint ---
+    if (method === 'POST' && pathname === '/api/analytics/visit') {
+      const body = await parseJsonBody(request);
+      const page = cleanText(body.page, 40) || 'home';
+      const event = cleanText(body.event, 40) || 'page_view';
+      const clientIp = getClientIpEdge(request);
+      const visitorHash = cleanText(body.visitorId, 32) || `ip-${clientIp.slice(0, 16)}`;
+      const analytics = await recordPageVisitEdge(page, event, visitorHash, env);
+      return jsonResponse({ ok: true, totalVisits: analytics.totalVisits }, 200, corsHeaders);
+    }
+
     if (method === 'POST' && pathname === '/api/auth/login') {
       const body = await parseJsonBody(request);
       const email = cleanEmail(body.email);
@@ -478,13 +511,84 @@ export async function handleApiRequest(request: Request, env: RuntimeEnv): Promi
         return jsonResponse({ error: 'Informe o e-mail e a senha.' }, 400, corsHeaders);
       }
 
+      // Check internal staff credentials first if a passwordHash is configured
+      const staff = await findStaffByEmailEdge(email, env);
+      if (staff && staff.passwordHash && (await verifyPasswordEdge(password, staff.passwordHash))) {
+        if (staff.status === 'suspended') {
+          return jsonResponse(
+            { error: 'O acesso deste funcionário encontra-se suspenso.' },
+            403,
+            corsHeaders
+          );
+        }
+        const token = await signSessionToken(
+          {
+            userId: staff.id,
+            role: 'admin',
+            name: staff.name,
+            email: staff.email,
+          },
+          env
+        );
+        const user: AccountUser = {
+          id: staff.id,
+          name: staff.name,
+          organizationName: `Equipa Interna · ${staff.department}`,
+          entityType: 'outro',
+          email: staff.email,
+          phone: '+244',
+          role: 'admin',
+          province: 'Luanda',
+          municipality: 'Luanda',
+          approvalStatus: 'approved',
+          verified: true,
+          staffAccessLevel: staff.accessLevel,
+          staffPermissions: staff.permissions,
+          createdAt: staff.createdAt,
+        };
+        await addAuditLogEdge(
+          {
+            userId: staff.id,
+            userName: staff.name,
+            userRole: staff.accessLevel,
+            action: 'STAFF_LOGIN',
+            entity: 'staff',
+            entityId: staff.id,
+            details: `Funcionário "${staff.name}" (${staff.accessLevel}) iniciou sessão.`,
+            ip: getClientIpEdge(request),
+          },
+          env
+        );
+        return jsonResponse({ token, user }, 200, corsHeaders);
+      }
+
       const account = await findAccountByEmailEdge(email, env);
       if (!account || !(await verifyPasswordEdge(password, account.passwordHash))) {
         return jsonResponse({ error: 'E-mail ou senha incorretos.' }, 401, corsHeaders);
       }
-      if (account.suspended) {
+      if (account.banned || account.moderationStatus === 'banned') {
         return jsonResponse(
-          { error: 'Esta conta foi suspensa pela administração do MapaJuda.' },
+          {
+            error: `Esta conta foi banida permanentemente.${account.moderationReason ? ` Motivo: ${account.moderationReason}` : ''}`,
+          },
+          403,
+          corsHeaders
+        );
+      }
+      if (account.blocked || account.moderationStatus === 'blocked') {
+        return jsonResponse(
+          {
+            error: `Esta conta encontra-se bloqueada.${account.moderationReason ? ` Motivo: ${account.moderationReason}` : ''}`,
+          },
+          403,
+          corsHeaders
+        );
+      }
+      if (account.suspended || account.moderationStatus === 'suspended') {
+        return jsonResponse(
+          {
+            error: `Esta conta foi suspensa temporariamente.${account.moderationReason ? ` Motivo: ${account.moderationReason}` : ''}`,
+          },
           403,
           corsHeaders
         );
@@ -1247,6 +1351,68 @@ export async function handleApiRequest(request: Request, env: RuntimeEnv): Promi
         return jsonResponse({ auditLogs: logs }, 200, corsHeaders);
       }
 
+      // --- Full CRUD: Help Requests & Reports ---
+      if (method === 'POST' && pathname === '/api/admin/requests') {
+        const body = await parseJsonBody(request);
+        const category: SocialCategory = VALID_CATEGORIES.has(body.category as SocialCategory)
+          ? (body.category as SocialCategory)
+          : 'alimentacao';
+        const urgency: UrgencyLevel = VALID_URGENCIES.has(body.urgency as UrgencyLevel)
+          ? (body.urgency as UrgencyLevel)
+          : 'high';
+        const province = cleanText(body.province, 80) || 'Luanda';
+        const municipality = cleanText(body.municipality, 80) || province;
+        const neighborhood = cleanText(body.neighborhood, 100) || municipality;
+        const region =
+          REGIONS_ANGOLA.find((r) => r.name.toLowerCase() === province.toLowerCase()) ||
+          REGIONS_ANGOLA[0];
+        const now = new Date().toISOString();
+        const newReq: HelpRequest = {
+          id: randomId('req'),
+          category,
+          beneficiaryType: 'family',
+          safeDisplayName: cleanText(body.safeDisplayName, 140) || `Registo Oficial — ${neighborhood}`,
+          isAnonymous: body.isAnonymous !== false,
+          trackingCode: generateTrackingPin(),
+          householdTotal: Math.min(200, Math.max(1, Number(body.householdTotal) || 4)),
+          childrenCount: Math.min(100, Math.max(0, Number(body.childrenCount) || 0)),
+          elderlyCount: Math.min(100, Math.max(0, Number(body.elderlyCount) || 0)),
+          urgency,
+          needs: Array.isArray(body.needs) && body.needs.length > 0
+            ? body.needs.map((n) => cleanText(n, 80)).filter(Boolean).slice(0, 8)
+            : ['Apoio prioritário'],
+          notes: cleanText(body.notes, 800),
+          country: 'Angola',
+          province,
+          municipality,
+          neighborhood,
+          lat: clampCoord(body.lat, region.centerLat, -18.5, -4.0),
+          lng: clampCoord(body.lng, region.centerLng, 11.0, 24.5),
+          status: VALID_STATUSES.has(body.status as RequestStatus)
+            ? (body.status as RequestStatus)
+            : 'approved',
+          contactPhoneProtected: 'Registado pela Gestão MapaJuda',
+          spamReportsCount: 0,
+          createdAt: now,
+          updatedAt: now,
+        };
+        await addHelpRequestEdge(newReq, env);
+        await addAuditLogEdge(
+          {
+            userId: session.userId,
+            userName: session.name,
+            userRole: 'admin',
+            action: 'ADMIN_CREATE_REQUEST',
+            entity: 'help_request',
+            entityId: newReq.id,
+            details: `Novo pedido/alerta "${newReq.safeDisplayName}" criado na consola.`,
+            ip: getClientIpEdge(request),
+          },
+          env
+        );
+        return jsonResponse({ request: newReq }, 201, corsHeaders);
+      }
+
       const adminReqMatch = pathname.match(/^\/api\/admin\/requests\/([^/]+)$/);
       if (adminReqMatch) {
         const id = cleanText(decodeURIComponent(adminReqMatch[1]), 60);
@@ -1255,14 +1421,34 @@ export async function handleApiRequest(request: Request, env: RuntimeEnv): Promi
           const patch: {
             safeDisplayName?: string;
             notes?: string;
+            category?: SocialCategory;
+            urgency?: UrgencyLevel;
+            province?: string;
+            municipality?: string;
+            neighborhood?: string;
             status?: RequestStatus;
             spamReportsCount?: number;
           } = {};
           if (typeof body.safeDisplayName === 'string') {
-            patch.safeDisplayName = cleanText(body.safeDisplayName, 120);
+            patch.safeDisplayName = cleanText(body.safeDisplayName, 140);
           }
           if (typeof body.notes === 'string') {
-            patch.notes = cleanText(body.notes, 500);
+            patch.notes = cleanText(body.notes, 800);
+          }
+          if (VALID_CATEGORIES.has(body.category as SocialCategory)) {
+            patch.category = body.category as SocialCategory;
+          }
+          if (VALID_URGENCIES.has(body.urgency as UrgencyLevel)) {
+            patch.urgency = body.urgency as UrgencyLevel;
+          }
+          if (typeof body.province === 'string' && body.province.trim()) {
+            patch.province = cleanText(body.province, 80);
+          }
+          if (typeof body.municipality === 'string' && body.municipality.trim()) {
+            patch.municipality = cleanText(body.municipality, 80);
+          }
+          if (typeof body.neighborhood === 'string') {
+            patch.neighborhood = cleanText(body.neighborhood, 100);
           }
           if (VALID_STATUSES.has(body.status as RequestStatus)) {
             patch.status = body.status as RequestStatus;
@@ -1303,7 +1489,7 @@ export async function handleApiRequest(request: Request, env: RuntimeEnv): Promi
               action: 'ADMIN_DELETE_REQUEST',
               entity: 'help_request',
               entityId: id,
-              details: `Registo ${id} eliminado permanentemente pelo Super Admin.`,
+              details: `Registo ${id} eliminado permanentemente.`,
               ip: getClientIpEdge(request),
             },
             env
@@ -1312,14 +1498,176 @@ export async function handleApiRequest(request: Request, env: RuntimeEnv): Promi
         }
       }
 
+      // --- Full CRUD: Support Points ---
+      if (method === 'POST' && pathname === '/api/admin/support-points') {
+        const body = await parseJsonBody(request);
+        const province = cleanText(body.province, 80) || 'Luanda';
+        const region =
+          REGIONS_ANGOLA.find((r) => r.name.toLowerCase() === province.toLowerCase()) ||
+          REGIONS_ANGOLA[0];
+        const point: DistributionPoint = {
+          id: randomId('pt'),
+          category: VALID_CATEGORIES.has(body.category as SocialCategory)
+            ? (body.category as SocialCategory)
+            : 'alimentacao',
+          organizationId: session.userId,
+          organizationName: cleanText(body.organizationName, 140) || 'Rede MapaJuda Angola',
+          verifiedEntity: body.verifiedEntity !== false,
+          name: cleanText(body.name, 140) || 'Novo Ponto de Apoio',
+          supportType: cleanText(body.supportType, 180) || 'Apoio social gratuito',
+          province,
+          municipality: cleanText(body.municipality, 80) || province,
+          addressApprox: cleanText(body.addressApprox, 180) || `${province}`,
+          lat: clampCoord(body.lat, region.centerLat, -18.5, -4.0),
+          lng: clampCoord(body.lng, region.centerLng, 11.0, 24.5),
+          daysOfWeek: cleanText(body.daysOfWeek, 80) || 'Segunda a Sábado',
+          operatingHours: cleanText(body.operatingHours, 60) || '08h00 – 16h30',
+          capacityPerDay: cleanText(body.capacityPerDay, 60) || '100 atendimentos / dia',
+          isOpenToday: body.isOpenToday !== false,
+          isOpenNow: body.isOpenNow !== false,
+          contactPhone: cleanText(body.contactPhone, 40) || '+244 923 410 220',
+          instructions: cleanText(body.instructions, 300) || 'Atendimento gratuito à comunidade.',
+        };
+        await addSupportPointEdge(point, env);
+        await addAuditLogEdge(
+          {
+            userId: session.userId,
+            userName: session.name,
+            userRole: 'admin',
+            action: 'ADMIN_CREATE_POINT',
+            entity: 'distribution_point',
+            entityId: point.id,
+            details: `Ponto de apoio "${point.name}" criado.`,
+            ip: getClientIpEdge(request),
+          },
+          env
+        );
+        return jsonResponse({ point }, 201, corsHeaders);
+      }
+
       const adminPointMatch = pathname.match(/^\/api\/admin\/support-points\/([^/]+)$/);
-      if (method === 'DELETE' && adminPointMatch) {
+      if (adminPointMatch) {
         const id = cleanText(decodeURIComponent(adminPointMatch[1]), 60);
-        const removed = await deleteSupportPointAdminEdge(id, env);
-        if (!removed) {
-          return jsonResponse({ error: 'Ponto de apoio não encontrado.' }, 404, corsHeaders);
+        if (method === 'PATCH') {
+          const body = await parseJsonBody(request);
+          const updated = await updateSupportPointAdminEdge(
+            id,
+            {
+              name: typeof body.name === 'string' ? cleanText(body.name, 140) : undefined,
+              organizationName:
+                typeof body.organizationName === 'string'
+                  ? cleanText(body.organizationName, 140)
+                  : undefined,
+              supportType:
+                typeof body.supportType === 'string' ? cleanText(body.supportType, 180) : undefined,
+              operatingHours:
+                typeof body.operatingHours === 'string'
+                  ? cleanText(body.operatingHours, 60)
+                  : undefined,
+              daysOfWeek:
+                typeof body.daysOfWeek === 'string' ? cleanText(body.daysOfWeek, 80) : undefined,
+              province: typeof body.province === 'string' ? cleanText(body.province, 80) : undefined,
+              municipality:
+                typeof body.municipality === 'string' ? cleanText(body.municipality, 80) : undefined,
+              isOpenNow: typeof body.isOpenNow === 'boolean' ? body.isOpenNow : undefined,
+              isOpenToday: typeof body.isOpenToday === 'boolean' ? body.isOpenToday : undefined,
+              verifiedEntity:
+                typeof body.verifiedEntity === 'boolean' ? body.verifiedEntity : undefined,
+            },
+            env
+          );
+          if (!updated) {
+            return jsonResponse({ error: 'Ponto de apoio não encontrado.' }, 404, corsHeaders);
+          }
+          await addAuditLogEdge(
+            {
+              userId: session.userId,
+              userName: session.name,
+              userRole: 'admin',
+              action: 'ADMIN_EDIT_POINT',
+              entity: 'distribution_point',
+              entityId: id,
+              details: `Ponto de apoio "${updated.name}" atualizado.`,
+              ip: getClientIpEdge(request),
+            },
+            env
+          );
+          return jsonResponse({ point: updated }, 200, corsHeaders);
         }
-        return jsonResponse({ ok: true }, 200, corsHeaders);
+        if (method === 'DELETE') {
+          const removed = await deleteSupportPointAdminEdge(id, env);
+          if (!removed) {
+            return jsonResponse({ error: 'Ponto de apoio não encontrado.' }, 404, corsHeaders);
+          }
+          await addAuditLogEdge(
+            {
+              userId: session.userId,
+              userName: session.name,
+              userRole: 'admin',
+              action: 'ADMIN_DELETE_POINT',
+              entity: 'distribution_point',
+              entityId: id,
+              details: `Ponto de apoio ${id} eliminado.`,
+              ip: getClientIpEdge(request),
+            },
+            env
+          );
+          return jsonResponse({ ok: true }, 200, corsHeaders);
+        }
+      }
+
+      // --- Full CRUD: Campaigns ---
+      if (method === 'POST' && pathname === '/api/admin/campaigns') {
+        const body = await parseJsonBody(request);
+        const title = cleanText(body.title, 140);
+        if (!title) {
+          return jsonResponse({ error: 'Título da campanha é obrigatório.' }, 400, corsHeaders);
+        }
+        const province = cleanText(body.province, 80) || 'Luanda';
+        const campaign: Campaign = {
+          id: randomId('camp'),
+          category: VALID_CATEGORIES.has(body.category as SocialCategory)
+            ? (body.category as SocialCategory)
+            : 'alimentacao',
+          organizationId: session.userId,
+          organizationName: cleanText(body.organizationName, 140) || 'Rede Solidária MapaJuda',
+          title,
+          description: cleanText(body.description, 1000) || 'Campanha oficial solidária em Angola.',
+          imageUrl:
+            cleanOptionalUrl(body.imageUrl) ||
+            'https://images.unsplash.com/photo-1488521787991-ed7bbaae773c?auto=format&fit=crop&w=900&q=80',
+          financialGoal: Math.max(0, Number(body.financialGoal) || 500000),
+          financialRaised: Math.max(0, Number(body.financialRaised) || 0),
+          foodGoalUnits: Math.max(0, Number(body.foodGoalUnits) || 100),
+          foodRaisedUnits: Math.max(0, Number(body.foodRaisedUnits) || 0),
+          foodUnitLabel: cleanText(body.foodUnitLabel, 60) || 'cestas básicas',
+          currency: 'AOA',
+          startDate: cleanText(body.startDate, 30) || new Date().toISOString().slice(0, 10),
+          endDate:
+            cleanText(body.endDate, 30) ||
+            new Date(Date.now() + 30 * 86400 * 1000).toISOString().slice(0, 10),
+          province,
+          municipality: cleanText(body.municipality, 80) || province,
+          collectionPoint: cleanText(body.collectionPoint, 180) || undefined,
+          expectedBeneficiaries: Math.max(1, Number(body.expectedBeneficiaries) || 100),
+          status:
+            body.status === 'paused' || body.status === 'completed' ? body.status : 'active',
+        };
+        await addCampaignEdge(campaign, env);
+        await addAuditLogEdge(
+          {
+            userId: session.userId,
+            userName: session.name,
+            userRole: 'admin',
+            action: 'ADMIN_CREATE_CAMPAIGN',
+            entity: 'campaign',
+            entityId: campaign.id,
+            details: `Campanha "${campaign.title}" criada.`,
+            ip: getClientIpEdge(request),
+          },
+          env
+        );
+        return jsonResponse({ campaign }, 201, corsHeaders);
       }
 
       const adminCampMatch = pathname.match(/^\/api\/admin\/campaigns\/([^/]+)$/);
@@ -1327,14 +1675,42 @@ export async function handleApiRequest(request: Request, env: RuntimeEnv): Promi
         const id = cleanText(decodeURIComponent(adminCampMatch[1]), 60);
         if (method === 'PATCH') {
           const body = await parseJsonBody(request);
-          const status = body.status;
-          if (status !== 'active' && status !== 'paused' && status !== 'completed') {
-            return jsonResponse({ error: 'Estado de campanha inválido.' }, 400, corsHeaders);
+          const patch: Parameters<typeof updateCampaignAdminEdge>[1] = {};
+          if (body.status === 'active' || body.status === 'paused' || body.status === 'completed') {
+            patch.status = body.status;
           }
-          const updated = await updateCampaignAdminEdge(id, status, env);
+          if (typeof body.title === 'string' && body.title.trim()) {
+            patch.title = cleanText(body.title, 140);
+          }
+          if (typeof body.description === 'string') {
+            patch.description = cleanText(body.description, 1000);
+          }
+          if (typeof body.province === 'string' && body.province.trim()) {
+            patch.province = cleanText(body.province, 80);
+          }
+          if (typeof body.municipality === 'string' && body.municipality.trim()) {
+            patch.municipality = cleanText(body.municipality, 80);
+          }
+          if (typeof body.financialGoal === 'number') patch.financialGoal = body.financialGoal;
+          if (typeof body.foodGoalUnits === 'number') patch.foodGoalUnits = body.foodGoalUnits;
+
+          const updated = await updateCampaignAdminEdge(id, patch, env);
           if (!updated) {
             return jsonResponse({ error: 'Campanha não encontrada.' }, 404, corsHeaders);
           }
+          await addAuditLogEdge(
+            {
+              userId: session.userId,
+              userName: session.name,
+              userRole: 'admin',
+              action: 'ADMIN_EDIT_CAMPAIGN',
+              entity: 'campaign',
+              entityId: id,
+              details: `Campanha "${updated.title}" atualizada (estado: ${updated.status}).`,
+              ip: getClientIpEdge(request),
+            },
+            env
+          );
           return jsonResponse({ campaign: updated }, 200, corsHeaders);
         }
         if (method === 'DELETE') {
@@ -1342,18 +1718,195 @@ export async function handleApiRequest(request: Request, env: RuntimeEnv): Promi
           if (!removed) {
             return jsonResponse({ error: 'Campanha não encontrada.' }, 404, corsHeaders);
           }
+          await addAuditLogEdge(
+            {
+              userId: session.userId,
+              userName: session.name,
+              userRole: 'admin',
+              action: 'ADMIN_DELETE_CAMPAIGN',
+              entity: 'campaign',
+              entityId: id,
+              details: `Campanha ${id} eliminada.`,
+              ip: getClientIpEdge(request),
+            },
+            env
+          );
           return jsonResponse({ ok: true }, 200, corsHeaders);
         }
       }
 
-      const adminGroupMatch = pathname.match(/^\/api\/admin\/groups\/([^/]+)$/);
-      if (method === 'DELETE' && adminGroupMatch) {
-        const id = cleanText(decodeURIComponent(adminGroupMatch[1]), 60);
-        const removed = await deleteHelpGroupAdminEdge(id, env);
-        if (!removed) {
-          return jsonResponse({ error: 'Grupo não encontrado.' }, 404, corsHeaders);
+      // --- Full CRUD: Help Groups ---
+      if (method === 'POST' && pathname === '/api/admin/groups') {
+        const body = await parseJsonBody(request);
+        const name = cleanText(body.name, 140);
+        if (!name) {
+          return jsonResponse({ error: 'Nome do grupo é obrigatório.' }, 400, corsHeaders);
         }
-        return jsonResponse({ ok: true }, 200, corsHeaders);
+        const province = cleanText(body.province, 80) || 'Luanda';
+        const group: HelpGroup = {
+          id: randomId('grp'),
+          category: VALID_CATEGORIES.has(body.category as SocialCategory)
+            ? (body.category as SocialCategory)
+            : 'alimentacao',
+          name,
+          description: cleanText(body.description, 800) || 'Grupo comunitário de apoio solidário.',
+          organizerName: cleanText(body.organizerName, 140) || session.name,
+          organizerRole: 'admin',
+          province,
+          municipality: cleanText(body.municipality, 80) || province,
+          meetingPoint: cleanText(body.meetingPoint, 180) || `${province}`,
+          itemsCollecting: Array.isArray(body.itemsCollecting) && body.itemsCollecting.length > 0
+            ? body.itemsCollecting.map((i) => cleanText(i, 60)).filter(Boolean).slice(0, 8)
+            : ['Alimentos', 'Água', 'Roupas'],
+          membersCount: 1,
+          status: body.status === 'paused' ? 'paused' : 'active',
+          createdAt: new Date().toISOString(),
+        };
+        await addHelpGroupEdge(group, env);
+        await addAuditLogEdge(
+          {
+            userId: session.userId,
+            userName: session.name,
+            userRole: 'admin',
+            action: 'ADMIN_CREATE_GROUP',
+            entity: 'help_group',
+            entityId: group.id,
+            details: `Grupo comunitário "${group.name}" criado.`,
+            ip: getClientIpEdge(request),
+          },
+          env
+        );
+        return jsonResponse({ group }, 201, corsHeaders);
+      }
+
+      const adminGroupMatch = pathname.match(/^\/api\/admin\/groups\/([^/]+)$/);
+      if (adminGroupMatch) {
+        const id = cleanText(decodeURIComponent(adminGroupMatch[1]), 60);
+        if (method === 'PATCH') {
+          const body = await parseJsonBody(request);
+          const updated = await updateHelpGroupAdminEdge(
+            id,
+            {
+              name: typeof body.name === 'string' ? cleanText(body.name, 140) : undefined,
+              description:
+                typeof body.description === 'string' ? cleanText(body.description, 800) : undefined,
+              meetingPoint:
+                typeof body.meetingPoint === 'string' ? cleanText(body.meetingPoint, 180) : undefined,
+              province: typeof body.province === 'string' ? cleanText(body.province, 80) : undefined,
+              municipality:
+                typeof body.municipality === 'string' ? cleanText(body.municipality, 80) : undefined,
+              status: body.status === 'active' || body.status === 'paused' ? body.status : undefined,
+            },
+            env
+          );
+          if (!updated) {
+            return jsonResponse({ error: 'Grupo não encontrado.' }, 404, corsHeaders);
+          }
+          await addAuditLogEdge(
+            {
+              userId: session.userId,
+              userName: session.name,
+              userRole: 'admin',
+              action: 'ADMIN_EDIT_GROUP',
+              entity: 'help_group',
+              entityId: id,
+              details: `Grupo "${updated.name}" atualizado.`,
+              ip: getClientIpEdge(request),
+            },
+            env
+          );
+          return jsonResponse({ group: updated }, 200, corsHeaders);
+        }
+        if (method === 'DELETE') {
+          const removed = await deleteHelpGroupAdminEdge(id, env);
+          if (!removed) {
+            return jsonResponse({ error: 'Grupo não encontrado.' }, 404, corsHeaders);
+          }
+          await addAuditLogEdge(
+            {
+              userId: session.userId,
+              userName: session.name,
+              userRole: 'admin',
+              action: 'ADMIN_DELETE_GROUP',
+              entity: 'help_group',
+              entityId: id,
+              details: `Grupo ${id} eliminado.`,
+              ip: getClientIpEdge(request),
+            },
+            env
+          );
+          return jsonResponse({ ok: true }, 200, corsHeaders);
+        }
+      }
+
+      // --- Full CRUD & Moderation (Suspend / Block / Ban): Accounts ---
+      if (method === 'POST' && pathname === '/api/admin/accounts') {
+        const body = await parseJsonBody(request);
+        const name = cleanText(body.name, 120);
+        const email = cleanEmail(body.email);
+        const password = typeof body.password === 'string' ? body.password : '';
+        if (!name || !email || password.length < 6) {
+          return jsonResponse(
+            { error: 'Informe nome, e-mail válido e senha (mín. 6 caracteres).' },
+            400,
+            corsHeaders
+          );
+        }
+        const exists = await findAccountByEmailEdge(email, env);
+        if (exists) {
+          return jsonResponse({ error: 'Já existe uma conta com este e-mail.' }, 409, corsHeaders);
+        }
+        const role: AccountRole = VALID_PUBLIC_ROLES.has(body.role as AccountRole)
+          ? (body.role as AccountRole)
+          : 'ong';
+        const entityType: EntityCategoryType = VALID_ENTITY_TYPES.has(
+          body.entityType as EntityCategoryType
+        )
+          ? (body.entityType as EntityCategoryType)
+          : role === 'empresa'
+          ? 'empresa'
+          : role === 'governo'
+          ? 'governo'
+          : role === 'cidadao'
+          ? 'cidadao'
+          : 'ong';
+        const account = await registerAccountEdge(
+          {
+            id: randomId('acc'),
+            name,
+            organizationName: cleanText(body.organizationName, 140) || undefined,
+            entityType,
+            email,
+            phone: cleanText(body.phone, 40) || '+244',
+            role,
+            province: cleanText(body.province, 80) || 'Luanda',
+            municipality: cleanText(body.municipality, 80) || 'Luanda',
+            registrationCode: cleanText(body.registrationCode, 80) || undefined,
+            approvalStatus: body.verified !== false ? 'approved' : 'pending_approval',
+            verified: body.verified !== false,
+            suspended: false,
+            blocked: false,
+            banned: false,
+            moderationStatus: 'active',
+            passwordHash: await hashPasswordEdge(password),
+            createdAt: new Date().toISOString(),
+          },
+          env
+        );
+        await addAuditLogEdge(
+          {
+            userId: session.userId,
+            userName: session.name,
+            userRole: 'admin',
+            action: 'ADMIN_CREATE_ACCOUNT',
+            entity: 'account',
+            entityId: account.id,
+            details: `Conta "${account.organizationName || account.name}" criada manualmente.`,
+            ip: getClientIpEdge(request),
+          },
+          env
+        );
+        return jsonResponse({ account }, 201, corsHeaders);
       }
 
       const adminAccMatch = pathname.match(/^\/api\/admin\/accounts\/([^/]+)$/);
@@ -1361,15 +1914,33 @@ export async function handleApiRequest(request: Request, env: RuntimeEnv): Promi
         const id = cleanText(decodeURIComponent(adminAccMatch[1]), 60);
         if (method === 'PATCH') {
           const body = await parseJsonBody(request);
-          const patch: {
-            verified?: boolean;
-            suspended?: boolean;
-            role?: AccountRole;
-            approvalStatus?: 'pending_approval' | 'approved' | 'rejected';
-            entityType?: EntityCategoryType;
-          } = {};
+          const patch: Parameters<typeof updateAccountAdminEdge>[1] = {};
+          if (typeof body.name === 'string' && body.name.trim()) patch.name = cleanText(body.name, 120);
+          if (typeof body.organizationName === 'string') {
+            patch.organizationName = cleanText(body.organizationName, 140);
+          }
+          if (typeof body.province === 'string' && body.province.trim()) {
+            patch.province = cleanText(body.province, 80);
+          }
+          if (typeof body.municipality === 'string' && body.municipality.trim()) {
+            patch.municipality = cleanText(body.municipality, 80);
+          }
+          if (typeof body.phone === 'string') patch.phone = cleanText(body.phone, 40);
           if (typeof body.verified === 'boolean') patch.verified = body.verified;
           if (typeof body.suspended === 'boolean') patch.suspended = body.suspended;
+          if (typeof body.blocked === 'boolean') patch.blocked = body.blocked;
+          if (typeof body.banned === 'boolean') patch.banned = body.banned;
+          if (
+            body.moderationStatus === 'active' ||
+            body.moderationStatus === 'suspended' ||
+            body.moderationStatus === 'blocked' ||
+            body.moderationStatus === 'banned'
+          ) {
+            patch.moderationStatus = body.moderationStatus as AccountModerationStatus;
+          }
+          if (typeof body.moderationReason === 'string') {
+            patch.moderationReason = cleanText(body.moderationReason, 260);
+          }
           if (VALID_PUBLIC_ROLES.has(body.role as AccountRole)) {
             patch.role = body.role as AccountRole;
           }
@@ -1387,15 +1958,23 @@ export async function handleApiRequest(request: Request, env: RuntimeEnv): Promi
           if (!updated) {
             return jsonResponse({ error: 'Conta não encontrada.' }, 404, corsHeaders);
           }
+          const actionLabel =
+            patch.moderationStatus === 'banned'
+              ? 'ADMIN_BAN_ACCOUNT'
+              : patch.moderationStatus === 'blocked'
+              ? 'ADMIN_BLOCK_ACCOUNT'
+              : patch.moderationStatus === 'suspended'
+              ? 'ADMIN_SUSPEND_ACCOUNT'
+              : 'ADMIN_UPDATE_ACCOUNT';
           await addAuditLogEdge(
             {
               userId: session.userId,
               userName: session.name,
               userRole: 'admin',
-              action: 'ADMIN_UPDATE_ACCOUNT',
+              action: actionLabel,
               entity: 'account',
               entityId: id,
-              details: `Conta "${updated.organizationName || updated.name}" atualizada (verificada=${updated.verified}).`,
+              details: `Conta "${updated.organizationName || updated.name}" atualizada (estado=${updated.moderationStatus || 'active'}, verificada=${updated.verified}).`,
               ip: getClientIpEdge(request),
             },
             env
@@ -1407,6 +1986,303 @@ export async function handleApiRequest(request: Request, env: RuntimeEnv): Promi
           if (!removed) {
             return jsonResponse({ error: 'Conta não encontrada.' }, 404, corsHeaders);
           }
+          await addAuditLogEdge(
+            {
+              userId: session.userId,
+              userName: session.name,
+              userRole: 'admin',
+              action: 'ADMIN_DELETE_ACCOUNT',
+              entity: 'account',
+              entityId: id,
+              details: `Conta ${id} eliminada permanentemente.`,
+              ip: getClientIpEdge(request),
+            },
+            env
+          );
+          return jsonResponse({ ok: true }, 200, corsHeaders);
+        }
+      }
+
+      // --- Full CRUD: Broadcasts (Notifications, Popups, Announcements, Ads, CTAs) ---
+      if (method === 'POST' && pathname === '/api/admin/broadcasts') {
+        const body = await parseJsonBody(request);
+        const title = cleanText(body.title, 160);
+        const message = cleanText(body.message, 1000);
+        if (!title || !message) {
+          return jsonResponse({ error: 'Indique título e mensagem.' }, 400, corsHeaders);
+        }
+        const validTypes: BroadcastType[] = ['notification', 'popup', 'announcement', 'ad', 'cta'];
+        const validPlacements: BroadcastPlacement[] = [
+          'top_banner',
+          'modal_popup',
+          'floating_toast',
+          'inline_card',
+        ];
+        const validPages: BroadcastTargetPage[] = [
+          'all',
+          'map',
+          'safety',
+          'points',
+          'campaigns',
+          'volunteers',
+          'impact',
+        ];
+        const now = new Date().toISOString();
+        const broadcast: AdminBroadcast = {
+          id: randomId('bc'),
+          type: validTypes.includes(body.type as BroadcastType)
+            ? (body.type as BroadcastType)
+            : 'announcement',
+          placement: validPlacements.includes(body.placement as BroadcastPlacement)
+            ? (body.placement as BroadcastPlacement)
+            : 'top_banner',
+          targetPage: validPages.includes(body.targetPage as BroadcastTargetPage)
+            ? (body.targetPage as BroadcastTargetPage)
+            : 'all',
+          title,
+          message,
+          ctaLabel: cleanText(body.ctaLabel, 80) || undefined,
+          ctaUrl: cleanText(body.ctaUrl, 360) || undefined,
+          imageUrl: cleanOptionalUrl(body.imageUrl) || undefined,
+          priority:
+            body.priority === 'low' || body.priority === 'high' ? body.priority : 'normal',
+          active: body.active !== false,
+          createdBy: session.name,
+          createdAt: now,
+          updatedAt: now,
+        };
+        await addBroadcastAdminEdge(broadcast, env);
+        await addAuditLogEdge(
+          {
+            userId: session.userId,
+            userName: session.name,
+            userRole: 'admin',
+            action: 'ADMIN_CREATE_BROADCAST',
+            entity: 'broadcast',
+            entityId: broadcast.id,
+            details: `Publicada comunicação (${broadcast.type}): "${broadcast.title}".`,
+            ip: getClientIpEdge(request),
+          },
+          env
+        );
+        return jsonResponse({ broadcast }, 201, corsHeaders);
+      }
+
+      const adminBroadcastMatch = pathname.match(/^\/api\/admin\/broadcasts\/([^/]+)$/);
+      if (adminBroadcastMatch) {
+        const id = cleanText(decodeURIComponent(adminBroadcastMatch[1]), 60);
+        if (method === 'PATCH') {
+          const body = await parseJsonBody(request);
+          const patch: Partial<Omit<AdminBroadcast, 'id' | 'createdAt'>> = {};
+          if (typeof body.title === 'string' && body.title.trim()) patch.title = cleanText(body.title, 160);
+          if (typeof body.message === 'string' && body.message.trim()) {
+            patch.message = cleanText(body.message, 1000);
+          }
+          if (typeof body.active === 'boolean') patch.active = body.active;
+          if (typeof body.ctaLabel === 'string') patch.ctaLabel = cleanText(body.ctaLabel, 80) || undefined;
+          if (typeof body.ctaUrl === 'string') patch.ctaUrl = cleanText(body.ctaUrl, 360) || undefined;
+          if (body.priority === 'low' || body.priority === 'normal' || body.priority === 'high') {
+            patch.priority = body.priority;
+          }
+          if (
+            body.type === 'notification' ||
+            body.type === 'popup' ||
+            body.type === 'announcement' ||
+            body.type === 'ad' ||
+            body.type === 'cta'
+          ) {
+            patch.type = body.type;
+          }
+          if (
+            body.placement === 'top_banner' ||
+            body.placement === 'modal_popup' ||
+            body.placement === 'floating_toast' ||
+            body.placement === 'inline_card'
+          ) {
+            patch.placement = body.placement;
+          }
+          if (
+            body.targetPage === 'all' ||
+            body.targetPage === 'map' ||
+            body.targetPage === 'safety' ||
+            body.targetPage === 'points' ||
+            body.targetPage === 'campaigns' ||
+            body.targetPage === 'volunteers' ||
+            body.targetPage === 'impact'
+          ) {
+            patch.targetPage = body.targetPage;
+          }
+          const updated = await updateBroadcastAdminEdge(id, patch, env);
+          if (!updated) {
+            return jsonResponse({ error: 'Comunicação não encontrada.' }, 404, corsHeaders);
+          }
+          await addAuditLogEdge(
+            {
+              userId: session.userId,
+              userName: session.name,
+              userRole: 'admin',
+              action: 'ADMIN_UPDATE_BROADCAST',
+              entity: 'broadcast',
+              entityId: id,
+              details: `Comunicação "${updated.title}" atualizada (ativa=${updated.active}).`,
+              ip: getClientIpEdge(request),
+            },
+            env
+          );
+          return jsonResponse({ broadcast: updated }, 200, corsHeaders);
+        }
+        if (method === 'DELETE') {
+          const removed = await deleteBroadcastAdminEdge(id, env);
+          if (!removed) {
+            return jsonResponse({ error: 'Comunicação não encontrada.' }, 404, corsHeaders);
+          }
+          await addAuditLogEdge(
+            {
+              userId: session.userId,
+              userName: session.name,
+              userRole: 'admin',
+              action: 'ADMIN_DELETE_BROADCAST',
+              entity: 'broadcast',
+              entityId: id,
+              details: `Comunicação ${id} eliminada.`,
+              ip: getClientIpEdge(request),
+            },
+            env
+          );
+          return jsonResponse({ ok: true }, 200, corsHeaders);
+        }
+      }
+
+      // --- Full CRUD: Staff Members & Granular RBAC ---
+      if (method === 'POST' && pathname === '/api/admin/staff') {
+        const body = await parseJsonBody(request);
+        const name = cleanText(body.name, 120);
+        const email = cleanEmail(body.email);
+        const department = cleanText(body.department, 100) || 'Operações';
+        if (!name || !email) {
+          return jsonResponse({ error: 'Informe nome e e-mail do funcionário.' }, 400, corsHeaders);
+        }
+        const exists = await findStaffByEmailEdge(email, env);
+        if (exists) {
+          return jsonResponse({ error: 'Já existe um funcionário com este e-mail.' }, 409, corsHeaders);
+        }
+        const validLevels: StaffAccessLevel[] = [
+          'super_admin',
+          'moderator',
+          'content_editor',
+          'support_agent',
+          'analyst',
+        ];
+        const accessLevel: StaffAccessLevel = validLevels.includes(
+          body.accessLevel as StaffAccessLevel
+        )
+          ? (body.accessLevel as StaffAccessLevel)
+          : 'moderator';
+        const permissions: StaffPermission[] = Array.isArray(body.permissions)
+          ? (body.permissions.filter((p) =>
+              ALL_STAFF_PERMISSIONS.includes(p as StaffPermission)
+            ) as StaffPermission[])
+          : ['dashboard', 'requests'];
+        const rawPass = typeof body.password === 'string' ? body.password.trim() : '';
+        const staff = await addStaffMemberAdminEdge(
+          {
+            id: randomId('staff'),
+            name,
+            email,
+            department,
+            accessLevel,
+            permissions: permissions.length > 0 ? permissions : ['dashboard'],
+            status: 'active',
+            addedBy: session.name,
+            passwordHash: rawPass.length >= 6 ? await hashPasswordEdge(rawPass) : undefined,
+            createdAt: new Date().toISOString(),
+          },
+          env
+        );
+        await addAuditLogEdge(
+          {
+            userId: session.userId,
+            userName: session.name,
+            userRole: 'admin',
+            action: 'ADMIN_CREATE_STAFF',
+            entity: 'staff',
+            entityId: staff.id,
+            details: `Funcionário "${staff.name}" adicionado com nível ${staff.accessLevel} (${staff.permissions.length} permissões).`,
+            ip: getClientIpEdge(request),
+          },
+          env
+        );
+        return jsonResponse({ staff }, 201, corsHeaders);
+      }
+
+      const adminStaffMatch = pathname.match(/^\/api\/admin\/staff\/([^/]+)$/);
+      if (adminStaffMatch) {
+        const id = cleanText(decodeURIComponent(adminStaffMatch[1]), 60);
+        if (method === 'PATCH') {
+          const body = await parseJsonBody(request);
+          const patch: Parameters<typeof updateStaffMemberAdminEdge>[1] = {};
+          if (typeof body.name === 'string' && body.name.trim()) patch.name = cleanText(body.name, 120);
+          if (typeof body.email === 'string' && cleanEmail(body.email)) patch.email = cleanEmail(body.email);
+          if (typeof body.department === 'string' && body.department.trim()) {
+            patch.department = cleanText(body.department, 100);
+          }
+          if (
+            body.accessLevel === 'super_admin' ||
+            body.accessLevel === 'moderator' ||
+            body.accessLevel === 'content_editor' ||
+            body.accessLevel === 'support_agent' ||
+            body.accessLevel === 'analyst'
+          ) {
+            patch.accessLevel = body.accessLevel;
+          }
+          if (Array.isArray(body.permissions)) {
+            patch.permissions = body.permissions.filter((p) =>
+              ALL_STAFF_PERMISSIONS.includes(p as StaffPermission)
+            ) as StaffPermission[];
+          }
+          if (body.status === 'active' || body.status === 'suspended') {
+            patch.status = body.status;
+          }
+          if (typeof body.password === 'string' && body.password.trim().length >= 6) {
+            patch.passwordHash = await hashPasswordEdge(body.password.trim());
+          }
+          const updated = await updateStaffMemberAdminEdge(id, patch, env);
+          if (!updated) {
+            return jsonResponse({ error: 'Funcionário não encontrado.' }, 404, corsHeaders);
+          }
+          await addAuditLogEdge(
+            {
+              userId: session.userId,
+              userName: session.name,
+              userRole: 'admin',
+              action: 'ADMIN_UPDATE_STAFF',
+              entity: 'staff',
+              entityId: id,
+              details: `Permissões de "${updated.name}" atualizadas (${updated.accessLevel}, estado=${updated.status}).`,
+              ip: getClientIpEdge(request),
+            },
+            env
+          );
+          return jsonResponse({ staff: updated }, 200, corsHeaders);
+        }
+        if (method === 'DELETE') {
+          const removed = await deleteStaffMemberAdminEdge(id, env);
+          if (!removed) {
+            return jsonResponse({ error: 'Funcionário não encontrado.' }, 404, corsHeaders);
+          }
+          await addAuditLogEdge(
+            {
+              userId: session.userId,
+              userName: session.name,
+              userRole: 'admin',
+              action: 'ADMIN_DELETE_STAFF',
+              entity: 'staff',
+              entityId: id,
+              details: `Funcionário ${id} removido da equipa.`,
+              ip: getClientIpEdge(request),
+            },
+            env
+          );
           return jsonResponse({ ok: true }, 200, corsHeaders);
         }
       }
@@ -1418,6 +2294,22 @@ export async function handleApiRequest(request: Request, env: RuntimeEnv): Promi
           body.platformSupport && typeof body.platformSupport === 'object'
             ? (body.platformSupport as Record<string, unknown>)
             : null;
+        const pt =
+          body.pageTexts && typeof body.pageTexts === 'object'
+            ? (body.pageTexts as Record<string, unknown>)
+            : null;
+
+        let cleanedPageTexts: PageTextsConfig | undefined;
+        if (pt) {
+          const base = { ...DEFAULT_PAGE_TEXTS, ...(current.pageTexts || {}) };
+          const keys = Object.keys(DEFAULT_PAGE_TEXTS) as Array<keyof PageTextsConfig>;
+          for (const k of keys) {
+            if (typeof pt[k] === 'string' && pt[k].trim()) {
+              base[k] = cleanText(pt[k], 500);
+            }
+          }
+          cleanedPageTexts = base;
+        }
 
         const updated = await updateSiteConfigAdminEdge(
           {
@@ -1456,6 +2348,7 @@ export async function handleApiRequest(request: Request, env: RuntimeEnv): Promi
               typeof body.termsOfUseText === 'string' && body.termsOfUseText.trim()
                 ? cleanText(body.termsOfUseText, 12000)
                 : current.termsOfUseText,
+            pageTexts: cleanedPageTexts || current.pageTexts,
             platformSupport: ps
               ? {
                   ...current.platformSupport,
@@ -1501,10 +2394,12 @@ export async function handleApiRequest(request: Request, env: RuntimeEnv): Promi
             userId: session.userId,
             userName: session.name,
             userRole: 'admin',
-            action: 'ADMIN_UPDATE_SETTINGS',
+            action: cleanedPageTexts ? 'ADMIN_UPDATE_PAGE_TEXTS' : 'ADMIN_UPDATE_SETTINGS',
             entity: 'site_config',
             entityId: 'global',
-            details: 'Definições dinâmicas, textos legais e apoio à plataforma atualizados.',
+            details: cleanedPageTexts
+              ? 'Textos das páginas (CMS) e definições da plataforma atualizados.'
+              : 'Definições dinâmicas, textos legais e apoio à plataforma atualizados.',
             ip: getClientIpEdge(request),
           },
           env

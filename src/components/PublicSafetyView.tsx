@@ -15,6 +15,8 @@ import type { ReportChannel } from './HomeLandingSections';
 
 interface PublicSafetyViewProps {
   initialChannel?: ReportChannel;
+  sectionTitle?: string;
+  sectionSubtitle?: string;
   safetyRequests: HelpRequest[];
   waterRequests: HelpRequest[];
   energyRequests: HelpRequest[];
@@ -66,6 +68,8 @@ const ANGOLA_EMERGENCY_NUMBERS = [
 
 export const PublicSafetyView: React.FC<PublicSafetyViewProps> = ({
   initialChannel = 'seguranca',
+  sectionTitle,
+  sectionSubtitle,
   safetyRequests,
   waterRequests,
   energyRequests,
@@ -90,8 +94,9 @@ export const PublicSafetyView: React.FC<PublicSafetyViewProps> = ({
 
   const channelMeta = {
     seguranca: {
-      title: 'Painel de Denúncias — Segurança Pública (CISP 111)',
+      title: sectionTitle?.trim() || 'Painel de Denúncias — Segurança Pública (CISP 111)',
       subtitle:
+        sectionSubtitle?.trim() ||
         'Apenas ocorrências de segurança pública, zonas perigosas, violência doméstica e proteção familiar (separado de água e luz).',
       buttonLabel: 'Nova Denúncia de Segurança',
       buttonClass: 'bg-blue-900 hover:bg-blue-950 text-white',

@@ -6,12 +6,16 @@ import { SOCIAL_CATEGORIES, getCategoryMeta } from '../services/categories';
 
 interface DistributionPointsViewProps {
   distributionPoints: DistributionPoint[];
+  sectionTitle?: string;
+  sectionSubtitle?: string;
   onOpenMapLocation: (point: DistributionPoint) => void;
   onOpenSupportPointModal?: () => void;
 }
 
 export const DistributionPointsView: React.FC<DistributionPointsViewProps> = ({
   distributionPoints = [],
+  sectionTitle,
+  sectionSubtitle,
   onOpenMapLocation,
   onOpenSupportPointModal,
 }) => {
@@ -44,10 +48,11 @@ export const DistributionPointsView: React.FC<DistributionPointsViewProps> = ({
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 border-b border-slate-200">
         <div className="space-y-1.5 max-w-2xl">
           <h1 className="text-2xl sm:text-3xl font-bold text-slate-950">
-            Pontos de Apoio Gratuito em Angola
+            {sectionTitle?.trim() || 'Pontos de Apoio Gratuito em Angola'}
           </h1>
           <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
-            Cozinhas comunitárias, pontos de água potável, postos de saúde, bancos escolares e apoio documental abertos à comunidade.
+            {sectionSubtitle?.trim() ||
+              'Cozinhas comunitárias, pontos de água potável, postos de saúde, bancos escolares e apoio documental abertos à comunidade.'}
           </p>
         </div>
 

@@ -1,0 +1,1142 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================================
+    // GLOBAL SAFETY NET (Default-Deny Catch-All)
+    // =========================================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // HARDENED GLOBAL PRIMITIVES
+    // =========================================================================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'brunoleonardo1008@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidCategory(cat) {
+      return cat is string && cat in [
+        'alimentacao', 'agua', 'energia', 'saude', 'habitacao',
+        'educacao', 'emprego', 'vulneraveis', 'seguranca'
+      ];
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptionalBool(data, field) {
+      return !(field in data) || data[field] is bool;
+    }
+
+    function isOptionalNumber(data, field, minVal, maxVal) {
+      return !(field in data) || (data[field] is number && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isValidBoundedStringList(val, maxItems) {
+      return val is list &&
+        val.size() <= maxItems &&
+        (val.size() == 0 || (val[0] is string && val[0].size() >= 1 && val[0].size() <= 80));
+    }
+
+    // =========================================================================
+    // VALIDATION BLUEPRINTS (Anti-Update-Gap Helpers — No existing()/diff())
+    // =========================================================================
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'grantedBy', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'grantedBy', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidUserAccount(data) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'entityType', 'role', 'approvalStatus',
+          'verified', 'suspended', 'province', 'municipality', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'displayName', 'organizationName', 'entityType', 'role',
+          'approvalStatus', 'verified', 'suspended', 'blocked', 'banned',
+          'moderationStatus', 'moderationReason', 'province', 'municipality',
+          'focusAreas', 'hasPhysicalPoint', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 120 &&
+        isOptionalString(data, 'organizationName', 160) &&
+        data.entityType is string && data.entityType in [
+          'ong', 'associacao', 'cooperativa', 'empresa',
+          'igreja_comunidade', 'governo', 'cidadao', 'outro'
+        ] &&
+        data.role is string && data.role in ['cidadao', 'ong', 'empresa', 'governo'] &&
+        data.approvalStatus is string && data.approvalStatus in ['pending_approval', 'approved', 'rejected'] &&
+        data.verified is bool &&
+        data.suspended is bool &&
+        isOptionalBool(data, 'blocked') &&
+        isOptionalBool(data, 'banned') &&
+        (!('moderationStatus' in data) || (
+          data.moderationStatus is string &&
+          data.moderationStatus in ['active', 'suspended', 'blocked', 'banned']
+        )) &&
+        isOptionalString(data, 'moderationReason', 300) &&
+        data.province is string && data.province.size() >= 2 && data.province.size() <= 80 &&
+        data.municipality is string && data.municipality.size() >= 2 && data.municipality.size() <= 80 &&
+        (!('focusAreas' in data) || isValidBoundedStringList(data.focusAreas, 9)) &&
+        isOptionalBool(data, 'hasPhysicalPoint') &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'phone', 'registrationCode', 'physicalAddress', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        isOptionalString(data, 'phone', 40) &&
+        isOptionalString(data, 'registrationCode', 80) &&
+        isOptionalString(data, 'physicalAddress', 240) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOrgTeamMember(data) {
+      return data.keys().hasAll(['ownerId', 'name', 'email', 'roleTitle', 'addedAt']) &&
+        data.keys().hasOnly(['ownerId', 'name', 'email', 'roleTitle', 'addedAt']) &&
+        isValidId(data.ownerId) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.roleTitle is string && data.roleTitle.size() >= 2 && data.roleTitle.size() <= 80 &&
+        data.addedAt is timestamp;
+    }
+
+    function isValidHelpRequest(data) {
+      return data.keys().hasAll([
+          'ownerId', 'visibility', 'category', 'beneficiaryType', 'safeDisplayName',
+          'isAnonymous', 'householdTotal', 'childrenCount', 'elderlyCount',
+          'urgency', 'needs', 'country', 'province', 'municipality', 'neighborhood',
+          'lat', 'lng', 'status', 'spamReportsCount', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'visibility', 'category', 'beneficiaryType', 'safeDisplayName',
+          'isAnonymous', 'trackingCode', 'householdTotal', 'childrenCount', 'elderlyCount',
+          'urgency', 'needs', 'notes', 'country', 'province', 'municipality', 'neighborhood',
+          'lat', 'lng', 'status', 'matchedOrgId', 'matchedOrgName', 'resolutionSummary',
+          'spamReportsCount', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.visibility is string && data.visibility == 'public' &&
+        isValidCategory(data.category) &&
+        data.beneficiaryType is string && data.beneficiaryType in ['self', 'family', 'other'] &&
+        data.safeDisplayName is string && data.safeDisplayName.size() >= 2 && data.safeDisplayName.size() <= 140 &&
+        data.isAnonymous is bool &&
+        isOptionalString(data, 'trackingCode', 20) &&
+        data.householdTotal is number && data.householdTotal >= 1 && data.householdTotal <= 500 &&
+        data.childrenCount is number && data.childrenCount >= 0 && data.childrenCount <= 250 &&
+        data.elderlyCount is number && data.elderlyCount >= 0 && data.elderlyCount <= 250 &&
+        data.urgency is string && data.urgency in ['low', 'normal', 'high', 'urgent'] &&
+        isValidBoundedStringList(data.needs, 10) &&
+        isOptionalString(data, 'notes', 1200) &&
+        data.country is string && data.country.size() >= 2 && data.country.size() <= 40 &&
+        data.province is string && data.province.size() >= 2 && data.province.size() <= 80 &&
+        data.municipality is string && data.municipality.size() >= 2 && data.municipality.size() <= 80 &&
+        data.neighborhood is string && data.neighborhood.size() <= 120 &&
+        data.lat is number && data.lat >= -20 && data.lat <= 0 &&
+        data.lng is number && data.lng >= 10 && data.lng <= 26 &&
+        data.status is string && data.status in [
+          'pending_review', 'approved', 'matched', 'in_progress',
+          'fulfilled', 'cancelled', 'expired', 'rejected'
+        ] &&
+        isOptionalString(data, 'matchedOrgId', 128) &&
+        isOptionalString(data, 'matchedOrgName', 160) &&
+        isOptionalString(data, 'resolutionSummary', 1000) &&
+        data.spamReportsCount is number && data.spamReportsCount >= 0 && data.spamReportsCount <= 10000 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidCampaign(data) {
+      return data.keys().hasAll([
+          'ownerId', 'visibility', 'category', 'organizationName', 'title',
+          'description', 'financialGoal', 'financialRaised', 'foodGoalUnits',
+          'foodRaisedUnits', 'foodUnitLabel', 'currency', 'province',
+          'municipality', 'expectedBeneficiaries', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'visibility', 'category', 'organizationName', 'title',
+          'description', 'imageUrl', 'financialGoal', 'financialRaised',
+          'foodGoalUnits', 'foodRaisedUnits', 'foodUnitLabel', 'currency',
+          'startDate', 'endDate', 'province', 'municipality', 'collectionPoint',
+          'expectedBeneficiaries', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.visibility is string && data.visibility == 'public' &&
+        isValidCategory(data.category) &&
+        data.organizationName is string && data.organizationName.size() >= 2 && data.organizationName.size() <= 160 &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 160 &&
+        data.description is string && data.description.size() >= 5 && data.description.size() <= 1500 &&
+        isOptionalString(data, 'imageUrl', 500) &&
+        data.financialGoal is number && data.financialGoal >= 0 && data.financialGoal <= 10000000000 &&
+        data.financialRaised is number && data.financialRaised >= 0 && data.financialRaised <= 10000000000 &&
+        data.foodGoalUnits is number && data.foodGoalUnits >= 0 && data.foodGoalUnits <= 10000000 &&
+        data.foodRaisedUnits is number && data.foodRaisedUnits >= 0 && data.foodRaisedUnits <= 10000000 &&
+        data.foodUnitLabel is string && data.foodUnitLabel.size() <= 60 &&
+        data.currency is string && data.currency.size() >= 2 && data.currency.size() <= 10 &&
+        isOptionalString(data, 'startDate', 40) &&
+        isOptionalString(data, 'endDate', 40) &&
+        data.province is string && data.province.size() >= 2 && data.province.size() <= 80 &&
+        data.municipality is string && data.municipality.size() >= 2 && data.municipality.size() <= 80 &&
+        isOptionalString(data, 'collectionPoint', 200) &&
+        data.expectedBeneficiaries is number && data.expectedBeneficiaries >= 1 && data.expectedBeneficiaries <= 1000000 &&
+        data.status is string && data.status in ['active', 'paused', 'completed'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidHelpGroup(data) {
+      return data.keys().hasAll([
+          'ownerId', 'visibility', 'category', 'name', 'description',
+          'organizerName', 'organizerRole', 'province', 'municipality',
+          'meetingPoint', 'itemsCollecting', 'membersCount', 'status',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'visibility', 'category', 'name', 'description',
+          'organizerName', 'organizerRole', 'province', 'municipality',
+          'meetingPoint', 'itemsCollecting', 'membersCount', 'status',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.visibility is string && data.visibility == 'public' &&
+        isValidCategory(data.category) &&
+        data.name is string && data.name.size() >= 3 && data.name.size() <= 140 &&
+        data.description is string && data.description.size() >= 5 && data.description.size() <= 1200 &&
+        data.organizerName is string && data.organizerName.size() >= 2 && data.organizerName.size() <= 140 &&
+        data.organizerRole is string && data.organizerRole in ['cidadao', 'ong', 'empresa', 'governo', 'admin'] &&
+        data.province is string && data.province.size() >= 2 && data.province.size() <= 80 &&
+        data.municipality is string && data.municipality.size() >= 2 && data.municipality.size() <= 80 &&
+        data.meetingPoint is string && data.meetingPoint.size() >= 2 && data.meetingPoint.size() <= 200 &&
+        isValidBoundedStringList(data.itemsCollecting, 10) &&
+        data.membersCount is number && data.membersCount >= 1 && data.membersCount <= 1000000 &&
+        data.status is string && data.status in ['active', 'paused'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidHelpGroupMember(data) {
+      return data.keys().hasAll(['uid', 'groupId', 'displayName', 'joinedAt']) &&
+        data.keys().hasOnly(['uid', 'groupId', 'displayName', 'joinedAt']) &&
+        isValidId(data.uid) &&
+        isValidId(data.groupId) &&
+        data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 120 &&
+        data.joinedAt is timestamp;
+    }
+
+    function isValidDistributionPoint(data) {
+      return data.keys().hasAll([
+          'ownerId', 'visibility', 'category', 'organizationName', 'verifiedEntity',
+          'name', 'addressApprox', 'province', 'municipality', 'lat', 'lng',
+          'daysOfWeek', 'operatingHours', 'supportType', 'capacityPerDay',
+          'isOpenToday', 'isOpenNow', 'instructions', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'visibility', 'category', 'organizationName', 'verifiedEntity',
+          'name', 'addressApprox', 'province', 'municipality', 'lat', 'lng',
+          'daysOfWeek', 'operatingHours', 'supportType', 'capacityPerDay',
+          'isOpenToday', 'isOpenNow', 'instructions', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.visibility is string && data.visibility == 'public' &&
+        isValidCategory(data.category) &&
+        data.organizationName is string && data.organizationName.size() >= 2 && data.organizationName.size() <= 160 &&
+        data.verifiedEntity is bool &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 160 &&
+        data.addressApprox is string && data.addressApprox.size() <= 200 &&
+        data.province is string && data.province.size() >= 2 && data.province.size() <= 80 &&
+        data.municipality is string && data.municipality.size() >= 2 && data.municipality.size() <= 80 &&
+        data.lat is number && data.lat >= -20 && data.lat <= 0 &&
+        data.lng is number && data.lng >= 10 && data.lng <= 26 &&
+        data.daysOfWeek is string && data.daysOfWeek.size() <= 80 &&
+        data.operatingHours is string && data.operatingHours.size() <= 80 &&
+        data.supportType is string && data.supportType.size() <= 160 &&
+        data.capacityPerDay is string && data.capacityPerDay.size() <= 80 &&
+        data.isOpenToday is bool &&
+        data.isOpenNow is bool &&
+        data.instructions is string && data.instructions.size() <= 600 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDonation(data) {
+      return data.keys().hasAll(['donorId', 'donorName', 'type', 'currency', 'status', 'createdAt']) &&
+        data.keys().hasOnly([
+          'donorId', 'donorName', 'campaignId', 'campaignTitle',
+          'type', 'amount', 'currency', 'foodDescription',
+          'paymentMethod', 'status', 'createdAt'
+        ]) &&
+        isValidId(data.donorId) &&
+        data.donorName is string && data.donorName.size() >= 2 && data.donorName.size() <= 140 &&
+        isOptionalString(data, 'campaignId', 128) &&
+        isOptionalString(data, 'campaignTitle', 160) &&
+        data.type is string && data.type in ['financial', 'food', 'hygiene', 'logistics'] &&
+        isOptionalNumber(data, 'amount', 0, 10000000000) &&
+        data.currency is string && data.currency.size() >= 2 && data.currency.size() <= 10 &&
+        isOptionalString(data, 'foodDescription', 400) &&
+        (!('paymentMethod' in data) || (
+          data.paymentMethod is string &&
+          data.paymentMethod in ['multicaixa_express', 'multicaixa_ref', 'bank_transfer', 'mpesa', 'card', 'in_kind']
+        )) &&
+        data.status is string && data.status in ['pending', 'processing', 'paid', 'delivered', 'failed', 'cancelled'] &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidVolunteer(data) {
+      return data.keys().hasAll([
+          'ownerId', 'visibility', 'name', 'province', 'municipality',
+          'lat', 'lng', 'radiusKm', 'interests', 'availableDays',
+          'hoursPerWeek', 'hasVehicle', 'tasksCompleted', 'activeStatus',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'visibility', 'name', 'province', 'municipality',
+          'lat', 'lng', 'radiusKm', 'interests', 'availableDays',
+          'hoursPerWeek', 'hasVehicle', 'tasksCompleted', 'activeStatus',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.visibility is string && data.visibility == 'public' &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+        data.province is string && data.province.size() >= 2 && data.province.size() <= 80 &&
+        data.municipality is string && data.municipality.size() >= 2 && data.municipality.size() <= 80 &&
+        data.lat is number && data.lat >= -20 && data.lat <= 0 &&
+        data.lng is number && data.lng >= 10 && data.lng <= 26 &&
+        data.radiusKm is number && data.radiusKm >= 1 && data.radiusKm <= 500 &&
+        isValidBoundedStringList(data.interests, 10) &&
+        isValidBoundedStringList(data.availableDays, 7) &&
+        data.hoursPerWeek is number && data.hoursPerWeek >= 1 && data.hoursPerWeek <= 100 &&
+        data.hasVehicle is bool &&
+        data.tasksCompleted is number && data.tasksCompleted >= 0 && data.tasksCompleted <= 10000 &&
+        data.activeStatus is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidVolunteerPrivateContact(data) {
+      return data.keys().hasAll(['ownerId', 'email', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'email', 'phone', 'updatedAt']) &&
+        isValidId(data.ownerId) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        isOptionalString(data, 'phone', 40) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidVolunteerTask(data) {
+      return data.keys().hasAll([
+          'ownerId', 'visibility', 'category', 'organizationName', 'title',
+          'description', 'type', 'province', 'municipality', 'date',
+          'estimatedHours', 'volunteersNeeded', 'volunteersAssigned',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'visibility', 'category', 'organizationName', 'title',
+          'description', 'type', 'province', 'municipality', 'date',
+          'estimatedHours', 'volunteersNeeded', 'volunteersAssigned',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.visibility is string && data.visibility == 'public' &&
+        isValidCategory(data.category) &&
+        data.organizationName is string && data.organizationName.size() >= 2 && data.organizationName.size() <= 160 &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 160 &&
+        data.description is string && data.description.size() >= 5 && data.description.size() <= 1000 &&
+        data.type is string && data.type in ['pickup', 'delivery', 'distribution', 'logistics', 'social_outreach'] &&
+        data.province is string && data.province.size() >= 2 && data.province.size() <= 80 &&
+        data.municipality is string && data.municipality.size() >= 2 && data.municipality.size() <= 80 &&
+        data.date is string && data.date.size() <= 40 &&
+        data.estimatedHours is number && data.estimatedHours >= 1 && data.estimatedHours <= 200 &&
+        data.volunteersNeeded is number && data.volunteersNeeded >= 1 && data.volunteersNeeded <= 1000 &&
+        data.volunteersAssigned is number && data.volunteersAssigned >= 0 && data.volunteersAssigned <= 1000 &&
+        data.status is string && data.status in ['open', 'assigned', 'in_progress', 'completed', 'cancelled'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidVolunteerTaskApplicant(data) {
+      return data.keys().hasAll(['uid', 'taskId', 'displayName', 'appliedAt']) &&
+        data.keys().hasOnly(['uid', 'taskId', 'displayName', 'appliedAt']) &&
+        isValidId(data.uid) &&
+        isValidId(data.taskId) &&
+        data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 120 &&
+        data.appliedAt is timestamp;
+    }
+
+    function isValidSiteSettings(data) {
+      return data.keys().hasAll([
+          'visibility', 'platformTagline', 'autoApproveRequests',
+          'allowAnonymousSafetyReports', 'enableSafetyAlerts',
+          'maxReportsPerHour', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'visibility', 'platformTagline', 'supportPhone', 'supportEmail',
+          'announcementBanner', 'autoApproveRequests',
+          'allowAnonymousSafetyReports', 'enableSafetyAlerts',
+          'maxReportsPerHour', 'legalLastUpdated', 'privacyPolicyText',
+          'termsOfUseText', 'monthlyServerGoalAoa', 'monthlyServerRaisedAoa',
+          'ibanAngola', 'multicaixaPhone', 'pageTextsJson', 'updatedAt'
+        ]) &&
+        data.visibility is string && data.visibility == 'public' &&
+        data.platformTagline is string && data.platformTagline.size() <= 200 &&
+        isOptionalString(data, 'supportPhone', 40) &&
+        isOptionalString(data, 'supportEmail', 160) &&
+        isOptionalString(data, 'announcementBanner', 300) &&
+        data.autoApproveRequests is bool &&
+        data.allowAnonymousSafetyReports is bool &&
+        data.enableSafetyAlerts is bool &&
+        data.maxReportsPerHour is number && data.maxReportsPerHour >= 1 && data.maxReportsPerHour <= 1000 &&
+        isOptionalString(data, 'legalLastUpdated', 60) &&
+        isOptionalString(data, 'privacyPolicyText', 20000) &&
+        isOptionalString(data, 'termsOfUseText', 20000) &&
+        isOptionalNumber(data, 'monthlyServerGoalAoa', 0, 10000000000) &&
+        isOptionalNumber(data, 'monthlyServerRaisedAoa', 0, 10000000000) &&
+        isOptionalString(data, 'ibanAngola', 80) &&
+        isOptionalString(data, 'multicaixaPhone', 40) &&
+        isOptionalString(data, 'pageTextsJson', 16000) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidTransparencyReport(data) {
+      return data.keys().hasAll([
+          'visibility', 'monthLabel', 'summary',
+          'serverCostsAoa', 'donationsReceivedAoa', 'publishedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'visibility', 'monthLabel', 'summary',
+          'serverCostsAoa', 'donationsReceivedAoa', 'publishedAt'
+        ]) &&
+        data.visibility is string && data.visibility == 'public' &&
+        data.monthLabel is string && data.monthLabel.size() >= 2 && data.monthLabel.size() <= 60 &&
+        data.summary is string && data.summary.size() >= 5 && data.summary.size() <= 1000 &&
+        data.serverCostsAoa is number && data.serverCostsAoa >= 0 && data.serverCostsAoa <= 10000000000 &&
+        data.donationsReceivedAoa is number && data.donationsReceivedAoa >= 0 && data.donationsReceivedAoa <= 10000000000 &&
+        data.publishedAt is timestamp;
+    }
+
+    function isValidAdminBroadcast(data) {
+      return data.keys().hasAll([
+          'visibility', 'type', 'placement', 'targetPage', 'title',
+          'message', 'priority', 'active', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'visibility', 'type', 'placement', 'targetPage', 'title',
+          'message', 'ctaLabel', 'ctaUrl', 'imageUrl', 'priority',
+          'active', 'createdBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.visibility is string && data.visibility == 'public' &&
+        data.type is string && data.type in ['notification', 'popup', 'announcement', 'ad', 'cta'] &&
+        data.placement is string && data.placement in ['top_banner', 'modal_popup', 'floating_toast', 'inline_card'] &&
+        data.targetPage is string && data.targetPage in ['all', 'map', 'safety', 'points', 'campaigns', 'volunteers', 'impact'] &&
+        data.title is string && data.title.size() >= 2 && data.title.size() <= 160 &&
+        data.message is string && data.message.size() >= 2 && data.message.size() <= 1200 &&
+        isOptionalString(data, 'ctaLabel', 80) &&
+        isOptionalString(data, 'ctaUrl', 400) &&
+        isOptionalString(data, 'imageUrl', 500) &&
+        data.priority is string && data.priority in ['low', 'normal', 'high'] &&
+        data.active is bool &&
+        isOptionalString(data, 'createdBy', 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStaffMember(data) {
+      return data.keys().hasAll([
+          'name', 'email', 'department', 'accessLevel', 'permissions',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'name', 'email', 'department', 'accessLevel', 'permissions',
+          'status', 'addedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.department is string && data.department.size() >= 2 && data.department.size() <= 100 &&
+        data.accessLevel is string && data.accessLevel in ['super_admin', 'moderator', 'content_editor', 'support_agent', 'analyst'] &&
+        isValidBoundedStringList(data.permissions, 12) &&
+        data.status is string && data.status in ['active', 'suspended'] &&
+        isOptionalString(data, 'addedBy', 120) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll([
+          'userId', 'userName', 'action', 'entity', 'entityId', 'details', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'userName', 'userRole', 'action', 'entity', 'entityId', 'details', 'ip', 'createdAt'
+        ]) &&
+        data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 120 &&
+        isOptionalString(data, 'userRole', 40) &&
+        data.action is string && data.action.size() >= 2 && data.action.size() <= 80 &&
+        data.entity is string && data.entity.size() >= 2 && data.entity.size() <= 60 &&
+        data.entityId is string && data.entityId.size() >= 1 && data.entityId.size() <= 128 &&
+        data.details is string && data.details.size() >= 2 && data.details.size() <= 600 &&
+        isOptionalString(data, 'ip', 80) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidSiteAnalytics(data) {
+      return data.keys().hasAll(['totalVisits', 'uniqueVisitors', 'todayVisits', 'updatedAt']) &&
+        data.keys().hasOnly(['totalVisits', 'uniqueVisitors', 'todayVisits', 'summaryJson', 'updatedAt']) &&
+        data.totalVisits is number && data.totalVisits >= 0 && data.totalVisits <= 1000000000 &&
+        data.uniqueVisitors is number && data.uniqueVisitors >= 0 && data.uniqueVisitors <= 1000000000 &&
+        data.todayVisits is number && data.todayVisits >= 0 && data.todayVisits <= 1000000000 &&
+        isOptionalString(data, 'summaryJson', 16000) &&
+        data.updatedAt is timestamp;
+    }
+
+    // =========================================================================
+    // COLLECTION 1: /admins/{adminId}
+    // =========================================================================
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(adminId) &&
+        isValidAdminRecord(incoming()) &&
+        incoming().uid == adminId &&
+        incoming().createdAt == request.time &&
+        isAdmin();
+      allow update: if false;
+      allow delete: if isValidId(adminId) && isAdmin();
+    }
+
+    // =========================================================================
+    // COLLECTION 2: /users/{userId} + /private/{docId} + /team/{memberId}
+    // =========================================================================
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidUserAccount(incoming()) && (
+          (
+            incoming().uid == request.auth.uid &&
+            userId == request.auth.uid &&
+            incoming().verified == false &&
+            incoming().suspended == false &&
+            incoming().approvalStatus == 'pending_approval' &&
+            incoming().createdAt == request.time &&
+            incoming().updatedAt == request.time
+          ) || (
+            isAdmin() &&
+            incoming().uid == userId &&
+            incoming().createdAt == request.time &&
+            incoming().updatedAt == request.time
+          )
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidUserAccount(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            isOwner(userId) &&
+            existing().suspended == false &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'organizationName', 'province',
+              'municipality', 'focusAreas', 'hasPhysicalPoint', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(userId) && isAdmin();
+
+      // Strictly Isolated PII Subcollection (Pillar 6)
+      match /private/{docId} {
+        allow get: if isValidId(userId) && docId == 'info' && (isOwner(userId) || isAdmin());
+        allow list: if false;
+
+        allow create: if isVerifiedUser() &&
+          isValidId(userId) &&
+          docId == 'info' &&
+          isValidUserPrivateInfo(incoming()) &&
+          incoming().uid == request.auth.uid &&
+          userId == request.auth.uid &&
+          incoming().updatedAt == request.time &&
+          existsAfter(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isVerifiedUser() &&
+          isValidId(userId) &&
+          docId == 'info' &&
+          isValidUserPrivateInfo(incoming()) &&
+          incoming().uid == existing().uid &&
+          incoming().updatedAt == request.time && (
+            isAdmin() ||
+            (
+              isOwner(userId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'email', 'phone', 'registrationCode', 'physicalAddress', 'updatedAt'
+              ])
+            )
+          );
+
+        allow delete: if isValidId(userId) && docId == 'info' && isAdmin();
+      }
+
+      // Institutional Team Subcollection (Master Gate + Owner/Admin PII Isolation)
+      match /team/{memberId} {
+        allow get: if isValidId(userId) && isValidId(memberId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+
+        allow create: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(memberId) &&
+          isValidOrgTeamMember(incoming()) &&
+          userId == request.auth.uid &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().addedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(memberId) && (isOwner(userId) || isAdmin());
+      }
+    }
+
+    // =========================================================================
+    // COLLECTION 3: /help_requests/{requestId} (Authenticated + Anonymous Civic)
+    // =========================================================================
+    match /help_requests/{requestId} {
+      allow get: if isValidId(requestId) && (
+        existing().visibility == 'public' ||
+        (isSignedIn() && existing().ownerId == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if resource.data.visibility == 'public' ||
+        (isSignedIn() && resource.data.ownerId == request.auth.uid) ||
+        isAdmin();
+
+      allow create: if isValidId(requestId) &&
+        isValidHelpRequest(incoming()) &&
+        incoming().status == 'approved' &&
+        incoming().spamReportsCount == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time && (
+          // Verified signed-in user
+          (isVerifiedUser() && incoming().ownerId == request.auth.uid) ||
+          // Privacy-by-Design 100% Anonymous Citizen Submission (no PII, locked ownerId)
+          (incoming().isAnonymous == true && incoming().ownerId == 'anonymous')
+        );
+
+      allow update: if isVerifiedUser() &&
+        isValidId(requestId) &&
+        isValidHelpRequest(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            !(existing().status in ['fulfilled', 'cancelled', 'rejected']) && (
+              // Action 1: Owner edits notes or urgency
+              (
+                existing().ownerId == request.auth.uid &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['notes', 'urgency', 'updatedAt'])
+              ) ||
+              // Action 2: Authenticated partner assumes / offers help on an approved request
+              (
+                existing().status == 'approved' &&
+                incoming().status == 'in_progress' &&
+                incoming().matchedOrgId == request.auth.uid &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status', 'matchedOrgId', 'matchedOrgName', 'updatedAt'
+                ])
+              ) ||
+              // Action 3: Owner or matched partner resolves request
+              (
+                (existing().ownerId == request.auth.uid || existing().matchedOrgId == request.auth.uid) &&
+                incoming().status == 'fulfilled' &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'status', 'resolutionSummary', 'updatedAt'
+                ])
+              ) ||
+              // Action 4: Community spam flag increment (+1 only)
+              (
+                incoming().spamReportsCount == existing().spamReportsCount + 1 &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['spamReportsCount', 'updatedAt'])
+              )
+            )
+          )
+        );
+
+      allow delete: if isValidId(requestId) && isAdmin();
+    }
+
+    // =========================================================================
+    // COLLECTION 4: /campaigns/{campaignId}
+    // =========================================================================
+    match /campaigns/{campaignId} {
+      allow get: if isValidId(campaignId) && (
+        existing().visibility == 'public' ||
+        (isSignedIn() && existing().ownerId == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if resource.data.visibility == 'public' ||
+        (isSignedIn() && resource.data.ownerId == request.auth.uid) ||
+        isAdmin();
+
+      allow create: if isVerifiedUser() &&
+        isValidId(campaignId) &&
+        isValidCampaign(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().status == 'active' &&
+        incoming().financialRaised == 0 &&
+        incoming().foodRaisedUnits == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(campaignId) &&
+        isValidCampaign(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            existing().status != 'completed' &&
+            existing().ownerId == request.auth.uid && (
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'title', 'description', 'collectionPoint', 'endDate', 'updatedAt'
+              ]) ||
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            )
+          )
+        );
+
+      allow delete: if isValidId(campaignId) && isAdmin();
+    }
+
+    // =========================================================================
+    // COLLECTION 5: /help_groups/{groupId} + /members/{memberId}
+    // =========================================================================
+    match /help_groups/{groupId} {
+      allow get: if isValidId(groupId) && (
+        existing().visibility == 'public' ||
+        (isSignedIn() && existing().ownerId == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if resource.data.visibility == 'public' ||
+        (isSignedIn() && resource.data.ownerId == request.auth.uid) ||
+        isAdmin();
+
+      allow create: if isVerifiedUser() &&
+        isValidId(groupId) &&
+        isValidHelpGroup(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().membersCount == 1 &&
+        incoming().status == 'active' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(groupId) &&
+        isValidHelpGroup(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            existing().ownerId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'description', 'meetingPoint', 'itemsCollecting', 'status', 'updatedAt'
+            ])
+          ) ||
+          (
+            existing().status == 'active' &&
+            incoming().membersCount == existing().membersCount + 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['membersCount', 'updatedAt']) &&
+            existsAfter(/databases/$(database)/documents/help_groups/$(groupId)/members/$(request.auth.uid))
+          )
+        );
+
+      allow delete: if isValidId(groupId) && isAdmin();
+
+      match /members/{memberId} {
+        allow get: if isValidId(groupId) && isValidId(memberId) && (
+          isOwner(memberId) ||
+          isAdmin() ||
+          (isSignedIn() && get(/databases/$(database)/documents/help_groups/$(groupId)).data.ownerId == request.auth.uid)
+        );
+        allow list: if isSignedIn() && (
+          resource.data.uid == request.auth.uid ||
+          isAdmin() ||
+          get(/databases/$(database)/documents/help_groups/$(groupId)).data.ownerId == request.auth.uid
+        );
+
+        allow create: if isVerifiedUser() &&
+          isValidId(groupId) &&
+          isValidId(memberId) &&
+          isValidHelpGroupMember(incoming()) &&
+          memberId == request.auth.uid &&
+          incoming().uid == request.auth.uid &&
+          incoming().groupId == groupId &&
+          incoming().joinedAt == request.time &&
+          get(/databases/$(database)/documents/help_groups/$(groupId)).data.status == 'active' &&
+          getAfter(/databases/$(database)/documents/help_groups/$(groupId)).data.membersCount ==
+            get(/databases/$(database)/documents/help_groups/$(groupId)).data.membersCount + 1;
+
+        allow update: if false;
+        allow delete: if isValidId(groupId) && isValidId(memberId) && isAdmin();
+      }
+    }
+
+    // =========================================================================
+    // COLLECTION 6: /distribution_points/{pointId}
+    // =========================================================================
+    match /distribution_points/{pointId} {
+      allow get: if isValidId(pointId) && (
+        existing().visibility == 'public' ||
+        (isSignedIn() && existing().ownerId == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if resource.data.visibility == 'public' ||
+        (isSignedIn() && resource.data.ownerId == request.auth.uid) ||
+        isAdmin();
+
+      allow create: if isVerifiedUser() &&
+        isValidId(pointId) &&
+        isValidDistributionPoint(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().verifiedEntity == false &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(pointId) &&
+        isValidDistributionPoint(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            existing().ownerId == request.auth.uid &&
+            incoming().verifiedEntity == existing().verifiedEntity &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'daysOfWeek', 'operatingHours', 'capacityPerDay',
+              'isOpenToday', 'isOpenNow', 'instructions', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(pointId) && isAdmin();
+    }
+
+    // =========================================================================
+    // COLLECTION 7: /donations/{donationId} (Owner-Private + Admin Only)
+    // =========================================================================
+    match /donations/{donationId} {
+      allow get: if isValidId(donationId) && (
+        (isSignedIn() && existing().donorId == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if isAdmin() || (isSignedIn() && resource.data.donorId == request.auth.uid);
+
+      allow create: if isVerifiedUser() &&
+        isValidId(donationId) &&
+        isValidDonation(incoming()) &&
+        incoming().donorId == request.auth.uid &&
+        incoming().status in ['pending', 'paid'] &&
+        incoming().createdAt == request.time &&
+        (!('campaignId' in incoming()) || exists(/databases/$(database)/documents/campaigns/$(incoming().campaignId)));
+
+      allow update: if isVerifiedUser() &&
+        isValidId(donationId) &&
+        isValidDonation(incoming()) &&
+        incoming().donorId == existing().donorId &&
+        incoming().createdAt == existing().createdAt &&
+        isAdmin();
+
+      allow delete: if isValidId(donationId) && isAdmin();
+    }
+
+    // =========================================================================
+    // COLLECTION 8: /volunteers/{volunteerId} + /private/{docId}
+    // =========================================================================
+    match /volunteers/{volunteerId} {
+      allow get: if isValidId(volunteerId) && (
+        existing().visibility == 'public' ||
+        (isSignedIn() && existing().ownerId == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if resource.data.visibility == 'public' ||
+        (isSignedIn() && resource.data.ownerId == request.auth.uid) ||
+        isAdmin();
+
+      allow create: if isVerifiedUser() &&
+        isValidId(volunteerId) &&
+        isValidVolunteer(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().tasksCompleted == 0 &&
+        incoming().activeStatus == true &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(volunteerId) &&
+        isValidVolunteer(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            existing().ownerId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'province', 'municipality', 'radiusKm',
+              'interests', 'availableDays', 'hoursPerWeek',
+              'hasVehicle', 'activeStatus', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(volunteerId) && isAdmin();
+
+      match /private/{docId} {
+        allow get: if isValidId(volunteerId) && docId == 'contact' && (
+          isAdmin() ||
+          (isSignedIn() && existing().ownerId == request.auth.uid)
+        );
+        allow list: if false;
+
+        allow create: if isVerifiedUser() &&
+          isValidId(volunteerId) &&
+          docId == 'contact' &&
+          isValidVolunteerPrivateContact(incoming()) &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().updatedAt == request.time &&
+          existsAfter(/databases/$(database)/documents/volunteers/$(volunteerId));
+
+        allow update: if isVerifiedUser() &&
+          isValidId(volunteerId) &&
+          docId == 'contact' &&
+          isValidVolunteerPrivateContact(incoming()) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().updatedAt == request.time && (
+            isAdmin() ||
+            (
+              existing().ownerId == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'updatedAt'])
+            )
+          );
+
+        allow delete: if isValidId(volunteerId) && docId == 'contact' && isAdmin();
+      }
+    }
+
+    // =========================================================================
+    // COLLECTION 9: /volunteer_tasks/{taskId} + /applicants/{applicantId}
+    // =========================================================================
+    match /volunteer_tasks/{taskId} {
+      allow get: if isValidId(taskId) && (
+        existing().visibility == 'public' ||
+        (isSignedIn() && existing().ownerId == request.auth.uid) ||
+        isAdmin()
+      );
+      allow list: if resource.data.visibility == 'public' ||
+        (isSignedIn() && resource.data.ownerId == request.auth.uid) ||
+        isAdmin();
+
+      allow create: if isVerifiedUser() &&
+        isValidId(taskId) &&
+        isValidVolunteerTask(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().volunteersAssigned == 0 &&
+        incoming().status == 'open' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(taskId) &&
+        isValidVolunteerTask(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (
+            !(existing().status in ['completed', 'cancelled']) && (
+              (
+                existing().ownerId == request.auth.uid &&
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'title', 'description', 'date', 'volunteersNeeded', 'status', 'updatedAt'
+                ])
+              ) ||
+              (
+                existing().status == 'open' &&
+                incoming().volunteersAssigned == existing().volunteersAssigned + 1 &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['volunteersAssigned', 'updatedAt']) &&
+                existsAfter(/databases/$(database)/documents/volunteer_tasks/$(taskId)/applicants/$(request.auth.uid))
+              )
+            )
+          )
+        );
+
+      allow delete: if isValidId(taskId) && isAdmin();
+
+      match /applicants/{applicantId} {
+        allow get: if isValidId(taskId) && isValidId(applicantId) && (
+          isOwner(applicantId) ||
+          isAdmin() ||
+          (isSignedIn() && get(/databases/$(database)/documents/volunteer_tasks/$(taskId)).data.ownerId == request.auth.uid)
+        );
+        allow list: if isSignedIn() && (
+          resource.data.uid == request.auth.uid ||
+          isAdmin() ||
+          get(/databases/$(database)/documents/volunteer_tasks/$(taskId)).data.ownerId == request.auth.uid
+        );
+
+        allow create: if isVerifiedUser() &&
+          isValidId(taskId) &&
+          isValidId(applicantId) &&
+          isValidVolunteerTaskApplicant(incoming()) &&
+          applicantId == request.auth.uid &&
+          incoming().uid == request.auth.uid &&
+          incoming().taskId == taskId &&
+          incoming().appliedAt == request.time &&
+          get(/databases/$(database)/documents/volunteer_tasks/$(taskId)).data.status == 'open' &&
+          getAfter(/databases/$(database)/documents/volunteer_tasks/$(taskId)).data.volunteersAssigned ==
+            get(/databases/$(database)/documents/volunteer_tasks/$(taskId)).data.volunteersAssigned + 1;
+
+        allow update: if false;
+        allow delete: if isValidId(taskId) && isValidId(applicantId) && isAdmin();
+      }
+    }
+
+    // =========================================================================
+    // COLLECTION 10: /site_settings/{settingId} + /transparency_reports/{reportId}
+    // =========================================================================
+    match /site_settings/{settingId} {
+      allow get: if settingId == 'main' && (resource == null || existing().visibility == 'public');
+      allow list: if false;
+      allow create: if settingId == 'main' &&
+        isValidSiteSettings(incoming()) &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if settingId == 'main' &&
+        isValidSiteSettings(incoming()) &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow delete: if false;
+
+      match /transparency_reports/{reportId} {
+        allow get: if settingId == 'main' && isValidId(reportId) && existing().visibility == 'public';
+        allow list: if settingId == 'main' && resource.data.visibility == 'public';
+        allow create: if settingId == 'main' &&
+          isValidId(reportId) &&
+          isValidTransparencyReport(incoming()) &&
+          incoming().publishedAt == request.time &&
+          isAdmin();
+        allow update: if false;
+        allow delete: if settingId == 'main' && isValidId(reportId) && isAdmin();
+      }
+    }
+
+    // =========================================================================
+    // COLLECTION 11: /admin_broadcasts/{broadcastId}
+    // =========================================================================
+    match /admin_broadcasts/{broadcastId} {
+      allow get: if isValidId(broadcastId) && (existing().visibility == 'public' || isAdmin());
+      allow list: if resource.data.visibility == 'public' || isAdmin();
+      allow create: if isValidId(broadcastId) &&
+        isValidAdminBroadcast(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if isValidId(broadcastId) &&
+        isValidAdminBroadcast(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow delete: if isValidId(broadcastId) && isAdmin();
+    }
+
+    // =========================================================================
+    // COLLECTION 12: /staff_members/{staffId} (Admin-Only RBAC Directory)
+    // =========================================================================
+    match /staff_members/{staffId} {
+      allow get: if isValidId(staffId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(staffId) &&
+        isValidStaffMember(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if isValidId(staffId) &&
+        isValidStaffMember(incoming()) &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow delete: if isValidId(staffId) && isAdmin();
+    }
+
+    // =========================================================================
+    // COLLECTION 13: /audit_logs/{logId} (Immutable Admin Audit Trail)
+    // =========================================================================
+    match /audit_logs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) &&
+        isValidAuditLog(incoming()) &&
+        incoming().createdAt == request.time &&
+        isAdmin();
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // COLLECTION 14: /site_analytics/{docId} (Admin-Only Visit Metrics Snapshot)
+    // =========================================================================
+    match /site_analytics/{docId} {
+      allow get: if docId == 'summary' && isAdmin();
+      allow list: if false;
+      allow create: if docId == 'summary' &&
+        isValidSiteAnalytics(incoming()) &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow update: if docId == 'summary' &&
+        isValidSiteAnalytics(incoming()) &&
+        incoming().updatedAt == request.time &&
+        isAdmin();
+      allow delete: if false;
+    }
+  }
+}

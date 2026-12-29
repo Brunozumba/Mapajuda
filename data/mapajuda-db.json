@@ -1021,6 +1021,114 @@
       "ip": "sistema"
     }
   ],
+  "broadcasts": [
+    {
+      "id": "bc-welcome-1",
+      "type": "announcement",
+      "placement": "top_banner",
+      "targetPage": "all",
+      "title": "Rede Nacional 24h Ativa",
+      "message": "Todas as 18 províncias de Angola conectadas — pedidos anónimos e alertas comunitários com proteção total de dados.",
+      "ctaLabel": "Ver Mapa",
+      "ctaUrl": "#map",
+      "priority": "normal",
+      "active": false,
+      "createdBy": "Gestão MapaJuda",
+      "createdAt": "2026-12-28T08:02:17.555Z",
+      "updatedAt": "2026-12-28T08:02:17.555Z"
+    }
+  ],
+  "staffMembers": [
+    {
+      "id": "staff-root-1",
+      "name": "Coordenação Geral MapaJuda",
+      "email": "brunoleonardo1008@gmail.com",
+      "department": "Direção & Operações",
+      "accessLevel": "super_admin",
+      "permissions": [
+        "dashboard",
+        "requests",
+        "accounts",
+        "campaigns",
+        "broadcasts",
+        "cms",
+        "analytics",
+        "logs",
+        "staff",
+        "settings"
+      ],
+      "status": "active",
+      "addedBy": "Sistema",
+      "createdAt": "2026-12-26T08:02:17.555Z"
+    }
+  ],
+  "analytics": {
+    "totalVisits": 143,
+    "uniqueVisitors": 87,
+    "todayVisits": 19,
+    "byPage": {
+      "home": 48,
+      "map": 42,
+      "safety": 19,
+      "points": 14,
+      "campaigns": 11,
+      "volunteers": 5,
+      "impact": 4
+    },
+    "dailyHistory": [
+      {
+        "date": "2026-12-23",
+        "visits": 14
+      },
+      {
+        "date": "2026-12-24",
+        "visits": 19
+      },
+      {
+        "date": "2026-12-25",
+        "visits": 22
+      },
+      {
+        "date": "2026-12-26",
+        "visits": 17
+      },
+      {
+        "date": "2026-12-27",
+        "visits": 28
+      },
+      {
+        "date": "2026-12-28",
+        "visits": 24
+      },
+      {
+        "date": "2026-12-29",
+        "visits": 19
+      }
+    ],
+    "recentEvents": [
+      {
+        "id": "evt-cd109af519",
+        "page": "map",
+        "event": "page_view",
+        "visitorHash": "vis_smoke_test",
+        "timestamp": "2026-12-29T08:02:17.587Z"
+      },
+      {
+        "id": "evt-seed-1",
+        "page": "map",
+        "event": "page_view",
+        "visitorHash": "anon-luanda",
+        "timestamp": "2026-12-29T07:02:17.555Z"
+      },
+      {
+        "id": "evt-seed-2",
+        "page": "campaigns",
+        "event": "page_view",
+        "visitorHash": "anon-benguela",
+        "timestamp": "2026-12-29T06:02:17.555Z"
+      }
+    ]
+  },
   "siteConfig": {
     "platformTagline": "Apoio social e segurança comunitária em todas as 18 províncias de Angola",
     "supportPhone": "+244 923 410 220",
@@ -1057,7 +1165,28 @@
     },
     "legalLastUpdated": "Dezembro de 2026",
     "privacyPolicyText": "POLÍTICA DE PRIVACIDADE E ANONIMATO — MAPAJUDA ANGOLA\n\nA plataforma MapaJuda opera sob o princípio do Anonimato por Conceção (Privacy-by-Design), em estrito cumprimento da Constituição da República de Angola e da Lei n.º 22/11, de 17 de Junho (Lei da Protecção de Dados Pessoais), fiscalizada pela Agência de Protecção de Dados (APD).\n\n1. Compromisso de Anonimato para Cidadãos Comuns\nPara garantir a segurança, a privacidade e a dignidade de todos os cidadãos que pedem ajuda social, reportam riscos de segurança pública ou realizam denúncias comunitárias:\n• Não recolhemos dados pessoais de cidadãos comuns: Não exigimos nome, número de Bilhete de Identidade (BI), endereço de e-mail, número de telefone, registo facial ou endereço IP para visualizar o mapa, publicar alertas ou assumir ajudas pontuais.\n• Códigos de Sessão Locais: O acompanhamento de pedidos ou confirmações de ajuda realizados por cidadãos é feito exclusivamente através de códigos aleatórios e PINs gerados localmente na sessão do utilizador, sem vínculo à sua identidade civil.\n• Limpeza de Metadados: Todas as fotografias enviadas para a plataforma passam por remoção automática de metadados técnicos (EXIF, modelo de telemóvel e coordenadas ocultas) antes do armazenamento.\n• Proibição de Exposição Sensível: É estritamente proibida a publicação de dados sensíveis (nos termos da Lei n.º 22/11, como origem étnica, convicções políticas ou religiosas, estado de saúde individualizado ou vida privada) e de fotografias que identifiquem rostos de beneficiários, menores de idade ou denunciantes sem consentimento expresso.\n\n2. Dados Recolhidos de Organizações e Entidades Parceiras\nApenas recolhemos dados de identificação quando uma Organização (ONG, Associação, Cooperativa, Empresa, Igreja, Comissão de Moradores ou Órgão Público) solicita voluntariamente o seu cadastro institucional para gerir campanhas ou receber selo de verificação.\n• Dados tratados: Nome da entidade, NIF/Registo institucional, província/município de atuação, e-mail institucional, telefone/WhatsApp de contacto público e nome do representante responsável.\n• Finalidade: Exclusivamente para verificar a legitimidade da iniciativa, permitir o acesso ao painel institucional e exibir pontos oficiais de apoio no mapa.\n\n3. Segurança e Conservação dos Dados\n• Medidas Técnicas: Aplicamos encriptação de senhas, controlo estrito de acesso administrativo e proteção contra acessos não autorizados, conforme exigido pelo regime jurídico da proteção de redes e sistemas informáticos em Angola.\n• Dados Estatísticos Abertos: Os relatórios públicos e exportações contêm apenas dados agregados e irreversivelmente anonimizados (por província, município e categoria), impossibilitando a identificação de qualquer pessoa singular.\n• Partilha com Terceiros: Não vendemos nem partilhamos dados com terceiros para fins comerciais. Informações institucionais de entidades verificadas são públicas apenas na medida autorizada pela própria entidade no seu perfil.\n\n4. Direitos dos Titulares (Lei n.º 22/11)\nOs representantes de organizações cadastradas e quaisquer titulares cujos dados constem eventualmente na plataforma têm garantidos os direitos de informação, acesso, retificação, atualização, oposição e eliminação, podendo exercê-los a qualquer momento através do painel da organização ou pelo e-mail: apoio@mapajuda.ao.\n\nEm caso de dúvida ou reclamação, o titular pode também contactar a Agência de Protecção de Dados (APD) através do portal oficial apd.ao.",
-    "termsOfUseText": "TERMOS E CONDIÇÕES DE USO — MAPAJUDA ANGOLA\n\nBem-vindo à plataforma MapaJuda, uma ferramenta cívica e colaborativa destinada a mapear necessidades sociais, facilitar o voluntariado, apoiar iniciativas comunitárias e dar visibilidade a problemas urbanos e de segurança em Angola.\n\nAo aceder ou utilizar esta plataforma, o utilizador concorda com os presentes Termos de Uso.\n\n1. Natureza do Serviço e Isenção de Responsabilidade\n• Plataforma Intermediária: O MapaJuda é um instrumento tecnológico aberto de informação colaborativa. Não somos um órgão policial, hospitalar, judicial ou governamental, nem substituímos os serviços oficiais de emergência de Angola (CISP — 111, Polícia Nacional — 113, Bombeiros — 115 ou Emergência Médica — 112/116).\n• Veracidade das Publicações: Os alertas, pedidos de ajuda e denúncias públicas são inseridos de forma colaborativa pela comunidade. Embora existam mecanismos de validação comunitária e moderação administrativa, a plataforma não garante a exatidão absoluta de cada registo em tempo real.\n• Segurança Pessoal nas Entregas: Voluntários e doadores que decidam deslocar-se a qualquer ponto assinalado no mapa fazem-no por sua conta e risco, devendo adotar medidas básicas de precaução, preferir locais públicos ou atuar em conjunto com organizações verificadas.\n\n2. Regras de Conduta e Conteúdo Proibido\nPara manter o ambiente seguro, ético e útil para a sociedade angolana, é estritamente proibido:\n1) Falsos Alertas e Spam: Publicar pedidos fictícios, denúncias falsas ou informações enganosas que desviem recursos de quem realmente precisa.\n2) Difamação e Justiça Pelas Próprias Mãos: Utilizar o módulo de denúncias públicas ou segurança para acusar nominalmente cidadãos particulares, expor números de Bilhete de Identidade (BI), moradas privadas de terceiros ou incitar à violência.\n3) Discurso de Ódio: Publicar conteúdo discriminatório, ofensivo, político-partidário abusivo ou contrário à ordem pública.\n4) Exposição Indevida: Publicar fotografias de menores de idade, vítimas de violência ou pessoas em situação de vulnerabilidade mostrando os seus rostos ou elementos que atentem contra a sua dignidade.\n\n3. Organizações Verificadas e Campanhas\n• O selo \"Entidade Verificada\" indica apenas que a organização apresentou documentação ou dados básicos analisados pela administração da plataforma. A gestão de bens, alimentos ou recursos arrecadados diretamente pelas organizações é da exclusiva responsabilidade de cada entidade promotora.\n• A administração reserva-se o direito de suspender, editar ou remover qualquer conta, campanha ou publicação que viole estes Termos ou a legislação angolana vigente.\n\n4. Doações para Manutenção da Plataforma\n• As contribuições financeiras realizadas através da secção \"Apoiar a Plataforma / Manter o Site no Ar\" destinam-se exclusivamente ao custeio de servidores, infraestrutura tecnológica, mapas e manutenção do sistema no ar, não constituindo investimento financeiro nem garantindo contrapartidas comerciais.\n\n5. Lei Aplicável e Foro\nEstes Termos regem-se pelas leis da República de Angola. Para qualquer litígio decorrente da utilização da plataforma, fica eleito o foro da Comarca de Luanda, com renúncia a qualquer outro."
+    "termsOfUseText": "TERMOS E CONDIÇÕES DE USO — MAPAJUDA ANGOLA\n\nBem-vindo à plataforma MapaJuda, uma ferramenta cívica e colaborativa destinada a mapear necessidades sociais, facilitar o voluntariado, apoiar iniciativas comunitárias e dar visibilidade a problemas urbanos e de segurança em Angola.\n\nAo aceder ou utilizar esta plataforma, o utilizador concorda com os presentes Termos de Uso.\n\n1. Natureza do Serviço e Isenção de Responsabilidade\n• Plataforma Intermediária: O MapaJuda é um instrumento tecnológico aberto de informação colaborativa. Não somos um órgão policial, hospitalar, judicial ou governamental, nem substituímos os serviços oficiais de emergência de Angola (CISP — 111, Polícia Nacional — 113, Bombeiros — 115 ou Emergência Médica — 112/116).\n• Veracidade das Publicações: Os alertas, pedidos de ajuda e denúncias públicas são inseridos de forma colaborativa pela comunidade. Embora existam mecanismos de validação comunitária e moderação administrativa, a plataforma não garante a exatidão absoluta de cada registo em tempo real.\n• Segurança Pessoal nas Entregas: Voluntários e doadores que decidam deslocar-se a qualquer ponto assinalado no mapa fazem-no por sua conta e risco, devendo adotar medidas básicas de precaução, preferir locais públicos ou atuar em conjunto com organizações verificadas.\n\n2. Regras de Conduta e Conteúdo Proibido\nPara manter o ambiente seguro, ético e útil para a sociedade angolana, é estritamente proibido:\n1) Falsos Alertas e Spam: Publicar pedidos fictícios, denúncias falsas ou informações enganosas que desviem recursos de quem realmente precisa.\n2) Difamação e Justiça Pelas Próprias Mãos: Utilizar o módulo de denúncias públicas ou segurança para acusar nominalmente cidadãos particulares, expor números de Bilhete de Identidade (BI), moradas privadas de terceiros ou incitar à violência.\n3) Discurso de Ódio: Publicar conteúdo discriminatório, ofensivo, político-partidário abusivo ou contrário à ordem pública.\n4) Exposição Indevida: Publicar fotografias de menores de idade, vítimas de violência ou pessoas em situação de vulnerabilidade mostrando os seus rostos ou elementos que atentem contra a sua dignidade.\n\n3. Organizações Verificadas e Campanhas\n• O selo \"Entidade Verificada\" indica apenas que a organização apresentou documentação ou dados básicos analisados pela administração da plataforma. A gestão de bens, alimentos ou recursos arrecadados diretamente pelas organizações é da exclusiva responsabilidade de cada entidade promotora.\n• A administração reserva-se o direito de suspender, editar ou remover qualquer conta, campanha ou publicação que viole estes Termos ou a legislação angolana vigente.\n\n4. Doações para Manutenção da Plataforma\n• As contribuições financeiras realizadas através da secção \"Apoiar a Plataforma / Manter o Site no Ar\" destinam-se exclusivamente ao custeio de servidores, infraestrutura tecnológica, mapas e manutenção do sistema no ar, não constituindo investimento financeiro nem garantindo contrapartidas comerciais.\n\n5. Lei Aplicável e Foro\nEstes Termos regem-se pelas leis da República de Angola. Para qualquer litígio decorrente da utilização da plataforma, fica eleito o foro da Comarca de Luanda, com renúncia a qualquer outro.",
+    "pageTexts": {
+      "homeHeroBadge": "Plataforma Cívica Solidária · 18 Províncias de Angola",
+      "homeHeroTitle": "Unir quem precisa de ajuda a quem pode estender a mão",
+      "homeHeroSubtitle": "Mapeie pedidos sociais urgentes, denuncie falhas de água, energia ou segurança e conecte-se com ONGs, igrejas, empresas e voluntários verificados em tempo real.",
+      "homePrimaryCta": "Pedir Ajuda ou Denunciar",
+      "homeSecondaryCta": "Explorar Mapa Solidário",
+      "mapSectionTitle": "Mapa Solidário de Angola",
+      "mapSectionSubtitle": "Visualize pedidos ativos, alertas comunitários e pontos de apoio verificados em todas as províncias.",
+      "safetySectionTitle": "Segurança Pública, Água e Energia",
+      "safetySectionSubtitle": "Registe alertas comunitários anónimos sobre falta de água, apagões elétricos ou riscos de segurança no seu bairro.",
+      "pointsSectionTitle": "Pontos Oficiais de Apoio e Recolha",
+      "pointsSectionSubtitle": "Encontre igrejas, associações, bancos alimentares e centros comunitários abertos perto de si.",
+      "campaignsSectionTitle": "Campanhas Solidárias e Grupos de Ajuda",
+      "campaignsSectionSubtitle": "Apoie campanhas transparentes ou junte-se a grupos locais de recolha de bens essenciais.",
+      "volunteersSectionTitle": "Rede de Voluntariado Comunitário",
+      "volunteersSectionSubtitle": "Registe a sua disponibilidade ou participe em missões práticas de entrega e apoio social.",
+      "impactSectionTitle": "Transparência e Impacto Social Real",
+      "impactSectionSubtitle": "Acompanhe indicadores públicos, casos resolvidos e o alinhamento com os Objetivos de Desenvolvimento Sustentável (ODS).",
+      "footerTagline": "Rede aberta de solidariedade, proteção comunitária e transparência cívica para Angola.",
+      "footerDisclaimer": "O MapaJuda é uma ferramenta colaborativa independente. Em emergências imediatas ligue 113 (Polícia), 115 (Bombeiros) ou 112/116 (Emergência Médica)."
+    }
   },
   "adminPasswordHash": null
 }

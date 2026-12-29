@@ -17,6 +17,7 @@ import type { AccountRole, AccountUser, EntityCategoryType, SocialCategory } fro
 import { mapaJudaApi } from '../services/api';
 import { REGIONS_ANGOLA, getMunicipalitiesForProvince } from '../services/territory';
 import { SOCIAL_CATEGORIES } from '../services/categories';
+import { useFirebase } from '../context/FirebaseProvider';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -116,6 +117,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [acceptedLegalTerms, setAcceptedLegalTerms] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isGoogleBusy, setIsGoogleBusy] = useState(false);
+  const { signInWithGoogle } = useFirebase();
 
   if (!isOpen) return null;
 
@@ -176,6 +179,44 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setError((err as Error).message || 'Não foi possível concluir o acesso.');
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    setError(null);
+    if (mode === 'register' && !acceptedLegalTerms) {
+      setError('Concorde primeiro com os Termos de Uso e a Política de Privacidade para concluir o registo.');
+      return;
+    }
+    setIsGoogleBusy(true);
+    try {
+      const meta =
+        mode === 'register'
+          ? {
+              displayName: name.trim() || undefined,
+              organizationName: isInstitution ? organizationName.trim() || undefined : undefined,
+              entityType,
+              role,
+              province,
+              municipality,
+              focusAreas: focusAreas.length > 0 ? focusAreas : ['alimentacao'],
+              hasPhysicalPoint: isInstitution ? hasPhysicalPoint : false,
+              physicalAddress:
+                isInstitution && hasPhysicalPoint ? physicalAddress.trim() || undefined : undefined,
+              phone: phone.trim() || undefined,
+              registrationCode: isInstitution ? registrationCode.trim() || undefined : undefined,
+            }
+          : undefined;
+      const { account } = await signInWithGoogle(meta);
+      onAuthenticated('firebase', account);
+      onClose();
+    } catch (err) {
+      const msg = (err as Error).message || 'Não foi possível autenticar com Google.';
+      if (!msg.includes('popup-closed-by-user')) {
+        setError(msg);
+      }
+    } finally {
+      setIsGoogleBusy(false);
     }
   };
 
@@ -245,6 +286,46 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </div>
           )}
 
+          {/* Primary Firebase Google Sign-In */}
+          <div className="rounded-xl border border-blue-200 bg-blue-50/60 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <p className="text-xs font-bold text-slate-900">
+                Acesso Rápido e Seguro com Google (Firebase)
+              </p>
+              <p className="text-[11px] text-slate-600 mt-0.5">
+                {mode === 'login'
+                  ? 'Entre com a sua conta Google verificada para sincronizar dados na nuvem.'
+                  : 'Preencha os dados da entidade abaixo (opcional) e clique para autenticar com Google.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleGoogleSignIn}
+              disabled={isGoogleBusy || isSubmitting}
+              className="shrink-0 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 text-xs font-bold text-slate-900 shadow-xs disabled:opacity-60 cursor-pointer"
+            >
+              <svg className="w-4 h-4" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  fill="#4285F4"
+                  d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63v3.02h3.88c2.27-2.09 3.54-5.17 3.54-8.89Z"
+                />
+                <path
+                  fill="#34A853"
+                  d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.02c-1.07.72-2.45 1.15-4.05 1.15-3.12 0-5.77-2.11-6.72-4.96H1.27v3.11A12 12 0 0 0 12 24Z"
+                />
+                <path
+                  fill="#FBBC05"
+                  d="M5.28 14.26A7.2 7.2 0 0 1 4.9 12c0-.78.14-1.54.38-2.26V6.63H1.27A12 12 0 0 0 0 12c0 1.94.46 3.77 1.27 5.37l4.01-3.11Z"
+                />
+                <path
+                  fill="#EA4335"
+                  d="M12 4.78c1.76 0 3.34.61 4.59 1.79l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.27 6.63l4.01 3.11c.95-2.85 3.6-4.96 6.72-4.96Z"
+                />
+              </svg>
+              <span>{isGoogleBusy ? 'A ligar...' : 'Continuar com Google'}</span>
+            </button>
+          </div>
+
           {mode === 'register' && (
             <>
               <div className="space-y-2">
@@ -306,7 +387,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       type="text"
                       value={registrationCode}
                       onChange={(e) => setRegistrationCode(e.target.value)}
-                      placeholder="Acelera a verificação pelo Admin"
+                      placeholder="Acelera a verificação pela equipa"
                       className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
                     />
                   </div>
@@ -473,7 +554,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             <div className="space-y-2.5 pt-1">
               {isInstitution && (
                 <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
-                  Novas contas institucionais entram como <strong>Pendente de Aprovação</strong> até validação do Super Admin, quando recebem o selo <strong>Entidade Verificada ✓</strong>.
+                  Novas contas institucionais entram como <strong>Pendente de Aprovação</strong> até validação da equipa de moderação, quando recebem o selo <strong>Entidade Verificada ✓</strong>.
                 </p>
               )}
 

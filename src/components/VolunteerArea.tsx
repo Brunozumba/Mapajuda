@@ -7,6 +7,8 @@ import { getCategoryMeta } from '../services/categories';
 interface VolunteerAreaProps {
   volunteers: Volunteer[];
   volunteerTasks: VolunteerTask[];
+  sectionTitle?: string;
+  sectionSubtitle?: string;
   onRegisterVolunteer: (vol: Partial<Volunteer>) => Promise<void> | void;
   onApplyTask: (taskId: string) => Promise<void> | void;
 }
@@ -24,6 +26,8 @@ const INTEREST_OPTIONS = [
 export const VolunteerArea: React.FC<VolunteerAreaProps> = ({
   volunteers = [],
   volunteerTasks = [],
+  sectionTitle,
+  sectionSubtitle,
   onRegisterVolunteer,
   onApplyTask,
 }) => {
@@ -90,10 +94,11 @@ export const VolunteerArea: React.FC<VolunteerAreaProps> = ({
     <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
       <div className="pb-6 border-b border-slate-200 space-y-1.5 max-w-2xl">
         <h1 className="text-2xl sm:text-3xl font-bold text-slate-950">
-          Voluntariado em Angola
+          {sectionTitle?.trim() || 'Voluntariado em Angola'}
         </h1>
         <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
-          Participe em ações presenciais no seu município ou inscreva-se para ser avisado quando uma família perto de si precisar de apoio.
+          {sectionSubtitle?.trim() ||
+            'Participe em ações presenciais no seu município ou inscreva-se para ser avisado quando uma família perto de si precisar de apoio.'}
         </p>
       </div>
 

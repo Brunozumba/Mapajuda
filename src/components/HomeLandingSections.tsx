@@ -18,7 +18,7 @@ import {
   UserCheck,
   Server,
 } from 'lucide-react';
-import type { ImpactMetrics, SocialCategory } from '../types';
+import type { ImpactMetrics, PageTextsConfig, SocialCategory } from '../types';
 import { SOCIAL_CATEGORIES } from '../services/categories';
 import { UN_SDGS_ANGOLA } from '../services/sdgs';
 import heroSocialAidImg from '../assets/images/mapajuda_hero_angola_1798320751230.jpg';
@@ -33,6 +33,7 @@ interface HomeHeroProps {
   metrics: ImpactMetrics;
   activeRequestsCount: number;
   supportPointsCount: number;
+  pageTexts?: Partial<PageTextsConfig>;
   onOpenHelpWizard: () => void;
   onOpenWantToHelpModal: () => void;
   onOpenReportModal: (channel: ReportChannel) => void;
@@ -65,6 +66,7 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
   metrics,
   activeRequestsCount,
   supportPointsCount,
+  pageTexts,
   onOpenHelpWizard,
   onOpenWantToHelpModal,
   onOpenReportModal,
@@ -84,10 +86,15 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
   const slides: HeroSlide[] = [
     {
       id: 'social-aid',
-      kicker: 'Angola · 18 províncias · Anónimo ou identificado — a escolha é sua',
+      kicker:
+        pageTexts?.homeHeroBadge?.trim() ||
+        'Angola · 18 províncias · Anónimo ou identificado — a escolha é sua',
       kickerColor: 'text-blue-800',
-      headline: 'Precisa de ajuda ou quer ajudar uma família perto de si?',
+      headline:
+        pageTexts?.homeHeroTitle?.trim() ||
+        'Precisa de ajuda ou quer ajudar uma família perto de si?',
       summary:
+        pageTexts?.homeHeroSubtitle?.trim() ||
         'Peça apoio de comida, água, saúde, habitação ou escola em 2 minutos. Tudo pode ser 100% anónimo (sem login e sem dar o seu nome) ou identificado — quem decide é você.',
       howToStep:
         'Privacidade livre: cidadãos não precisam de conta nem cadastro. Recebe um PIN local para acompanhar o seu pedido se quiser.',
@@ -95,13 +102,13 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
       imageAlt: 'Vizinhos e voluntários angolanos a partilhar cestas básicas e água potável em comunidade',
       imageCaption: 'Rede solidária comunitária ativa nas 18 províncias · Uso 100% gratuito',
       primaryCta: {
-        label: 'Preciso de Ajuda',
+        label: pageTexts?.homePrimaryCta?.trim() || 'Preciso de Ajuda',
         colorClass: 'bg-red-600 hover:bg-red-700 text-white',
         onClick: onOpenHelpWizard,
         icon: HeartHandshake,
       },
       secondaryCta: {
-        label: 'Quero Ajudar',
+        label: pageTexts?.homeSecondaryCta?.trim() || 'Quero Ajudar',
         colorClass: 'bg-blue-700 hover:bg-blue-800 text-white',
         onClick: onOpenWantToHelpModal,
         icon: Heart,

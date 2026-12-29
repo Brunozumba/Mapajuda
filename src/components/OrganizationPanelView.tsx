@@ -21,6 +21,13 @@ import { getCategoryMeta } from '../services/categories';
 import { REGIONS_ANGOLA } from '../services/territory';
 import { stripExifAndCompressImage } from '../utils/imagePrivacy';
 import { getPinColorSpec } from './InteractiveMap';
+import { useFirebase } from '../context/FirebaseProvider';
+import {
+  addOrgTeamMemberInFirestore,
+  orgBatchAssumeRequestsInFirestore,
+  removeOrgTeamMemberInFirestore,
+  updateHelpRequestStatusInFirestore,
+} from '../services/firestoreService';
 
 interface OrganizationPanelViewProps {
   authToken: string | null;
@@ -66,6 +73,10 @@ export const OrganizationPanelView: React.FC<OrganizationPanelViewProps> = ({
   const [memberName, setMemberName] = useState('');
   const [memberEmail, setMemberEmail] = useState('');
   const [memberRole, setMemberRole] = useState('Coordenador de Campo');
+  const { firebaseUser } = useFirebase();
+  const isFirebaseSession = Boolean(
+    firebaseUser && (!authToken || authToken === 'firebase')
+  );
 
   const notify = (msg: string) => {
     setErrorMsg(null);
@@ -137,11 +148,31 @@ export const OrganizationPanelView: React.FC<OrganizationPanelViewProps> = ({
     if (selectedIds.length === 0) return;
     setBusy(true);
     setErrorMsg(null);
+    const orgDisplay = currentUser.organizationName || currentUser.name;
     try {
-      const res = await mapaJudaApi.orgBatchAssumeRequests(selectedIds, authToken);
-      setSelectedIds([]);
-      notify(`${res.count} caso(s) assumido(s) em lote pela sua organização (Pino Laranja).`);
-      onDataChanged();
+      if (isFirebaseSession && firebaseUser) {
+        const firestoreIds = selectedIds.filter((id) => id.startsWith('req_fb_'));
+        const backendIds = selectedIds.filter((id) => !id.startsWith('req_fb_'));
+        if (firestoreIds.length > 0) {
+          await orgBatchAssumeRequestsInFirestore(firestoreIds, firebaseUser.uid, orgDisplay);
+        }
+        if (backendIds.length > 0) {
+          await Promise.all(
+            backendIds.map((id) =>
+              mapaJudaApi.updateRequestStatus(id, 'in_progress', orgDisplay)
+            )
+          );
+        }
+        const total = selectedIds.length;
+        setSelectedIds([]);
+        notify(`${total} caso(s) assumido(s) em lote pela sua organização (Pino Laranja).`);
+        onDataChanged();
+      } else {
+        const res = await mapaJudaApi.orgBatchAssumeRequests(selectedIds, authToken);
+        setSelectedIds([]);
+        notify(`${res.count} caso(s) assumido(s) em lote pela sua organização (Pino Laranja).`);
+        onDataChanged();
+      }
     } catch (err) {
       setErrorMsg((err as Error).message);
     } finally {
@@ -167,15 +198,29 @@ export const OrganizationPanelView: React.FC<OrganizationPanelViewProps> = ({
     if (!resolvingReq || !resolutionSummary.trim()) return;
     setBusy(true);
     setErrorMsg(null);
+    const orgDisplay = currentUser.organizationName || currentUser.name;
     try {
-      await mapaJudaApi.orgResolveRequest(
-        resolvingReq.id,
-        {
-          resolutionSummary: resolutionSummary.trim(),
-          resolutionPhotoUrl: resolutionPhoto,
-        },
-        authToken
-      );
+      if (isFirebaseSession && firebaseUser) {
+        if (resolvingReq.id.startsWith('req_fb_')) {
+          await updateHelpRequestStatusInFirestore(
+            resolvingReq.id,
+            'fulfilled',
+            firebaseUser.uid,
+            { resolutionSummary: resolutionSummary.trim() }
+          );
+        } else {
+          await mapaJudaApi.updateRequestStatus(resolvingReq.id, 'fulfilled', orgDisplay);
+        }
+      } else {
+        await mapaJudaApi.orgResolveRequest(
+          resolvingReq.id,
+          {
+            resolutionSummary: resolutionSummary.trim(),
+            resolutionPhotoUrl: resolutionPhoto,
+          },
+          authToken
+        );
+      }
       setResolvingReq(null);
       setResolutionSummary('');
       setResolutionPhoto(undefined);
@@ -195,11 +240,23 @@ export const OrganizationPanelView: React.FC<OrganizationPanelViewProps> = ({
     setBusy(true);
     setErrorMsg(null);
     try {
-      const res = await mapaJudaApi.orgAddTeamMember(
-        { name: memberName.trim(), email: memberEmail.trim(), roleTitle: memberRole.trim() },
-        authToken
-      );
-      onUserUpdated(res.user);
+      if (isFirebaseSession && firebaseUser) {
+        const added = await addOrgTeamMemberInFirestore(firebaseUser.uid, {
+          name: memberName.trim(),
+          email: memberEmail.trim(),
+          roleTitle: memberRole.trim(),
+        });
+        onUserUpdated({
+          ...currentUser,
+          teamMembers: [...(currentUser.teamMembers || []), added],
+        });
+      } else {
+        const res = await mapaJudaApi.orgAddTeamMember(
+          { name: memberName.trim(), email: memberEmail.trim(), roleTitle: memberRole.trim() },
+          authToken
+        );
+        onUserUpdated(res.user);
+      }
       setMemberName('');
       setMemberEmail('');
       notify('Colaborador adicionado à equipa interna.');
@@ -213,8 +270,16 @@ export const OrganizationPanelView: React.FC<OrganizationPanelViewProps> = ({
   const handleRemoveTeamMember = async (memberId: string) => {
     setBusy(true);
     try {
-      const res = await mapaJudaApi.orgRemoveTeamMember(memberId, authToken);
-      onUserUpdated(res.user);
+      if (isFirebaseSession && firebaseUser) {
+        await removeOrgTeamMemberInFirestore(firebaseUser.uid, memberId);
+        onUserUpdated({
+          ...currentUser,
+          teamMembers: (currentUser.teamMembers || []).filter((m) => m.id !== memberId),
+        });
+      } else {
+        const res = await mapaJudaApi.orgRemoveTeamMember(memberId, authToken);
+        onUserUpdated(res.user);
+      }
       notify('Colaborador removido da equipa.');
     } catch (err) {
       setErrorMsg((err as Error).message);
@@ -243,7 +308,7 @@ export const OrganizationPanelView: React.FC<OrganizationPanelViewProps> = ({
             ) : (
               <span className="inline-flex items-center gap-1 text-xs font-bold text-amber-700">
                 <Clock className="w-4 h-4" />
-                Pendente de Aprovação Admin
+                Pendente de Aprovação
               </span>
             )}
           </div>
@@ -287,7 +352,7 @@ export const OrganizationPanelView: React.FC<OrganizationPanelViewProps> = ({
           <div>
             <p className="font-bold">Conta em validação ("Pendente de Aprovação")</p>
             <p className="text-amber-800 mt-0.5">
-              Pode já organizar a sua equipa e acompanhar os alertas locais. Assim que o Super Admin aprovar o seu registo, receberá o selo <strong>Entidade Verificada ✓</strong> e o marcador fixo <strong>Azul</strong> no mapa.
+              Pode já organizar a sua equipa e acompanhar os alertas locais. Assim que a equipa de moderação aprovar o seu registo, receberá o selo <strong>Entidade Verificada ✓</strong> e o marcador fixo <strong>Azul</strong> no mapa.
             </p>
           </div>
         </div>
@@ -498,7 +563,7 @@ export const OrganizationPanelView: React.FC<OrganizationPanelViewProps> = ({
           >
             <h2 className="text-base font-bold text-slate-950">Adicionar Colaborador Interno</h2>
             <p className="text-xs text-slate-600">
-              Os membros da equipa ficam visíveis à moderação do Super Admin para transparência institucional.
+              Os membros da equipa ficam visíveis à equipa de moderação para transparência institucional.
             </p>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">Nome completo</label>

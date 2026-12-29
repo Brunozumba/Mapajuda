@@ -19,6 +19,8 @@ interface CampaignsViewProps {
   campaigns: Campaign[];
   helpGroups: HelpGroup[];
   currentUser: AccountUser | null;
+  sectionTitle?: string;
+  sectionSubtitle?: string;
   onOpenDonationModal: (campaignId: string) => void;
   onOpenVolunteerArea: () => void;
   onOpenAuthModal: () => void;
@@ -40,6 +42,8 @@ export const CampaignsView: React.FC<CampaignsViewProps> = ({
   campaigns = [],
   helpGroups = [],
   currentUser,
+  sectionTitle,
+  sectionSubtitle,
   onOpenDonationModal,
   onOpenVolunteerArea,
   onOpenAuthModal,
@@ -65,10 +69,11 @@ export const CampaignsView: React.FC<CampaignsViewProps> = ({
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4 pb-6 border-b border-slate-200">
         <div className="space-y-1.5 max-w-2xl">
           <h1 className="text-2xl sm:text-3xl font-bold text-slate-950">
-            Campanhas de Doação & Grupos de Recolha
+            {sectionTitle?.trim() || 'Campanhas de Doação & Grupos de Recolha'}
           </h1>
           <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
-            Apoie campanhas locais, crie grupos de ajuda e recolha de donativos no seu bairro ou partilhe nas redes sociais. Aberto a ONGs, Empresas, Governo e Cidadãos.
+            {sectionSubtitle?.trim() ||
+              'Apoie campanhas locais, crie grupos de ajuda e recolha de donativos no seu bairro ou partilhe nas redes sociais. Aberto a ONGs, Empresas, Governo e Cidadãos.'}
           </p>
         </div>
 
