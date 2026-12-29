@@ -1,3 +1,4 @@
+import { paginationOptsValidator } from 'convex/server';
 import { ConvexError, v } from 'convex/values';
 import {
   approvalStatusValidator,
@@ -7,10 +8,12 @@ import {
 import { mutation, query } from './lib/server';
 import {
   getAuthenticatedContext,
-  requireApprovedOrganization,
+  requireApprovedOrg,
+  requireAuth,
   requireStaffPermission,
   writeAuditLog,
 } from './lib/rbac';
+import { enforceActionRateLimit } from './lib/rateLimit';
 import { cleanEmail, cleanText } from './lib/validation';
 
 export const getMyAccountState = query({
@@ -68,13 +71,18 @@ export const completeOnboardingProfile = mutation({
       });
     }
 
+    await enforceActionRateLimit(ctx, 'org_register', identity.subject);
+
     const email = cleanEmail(identity.email || '');
     const name = cleanText(args.name, 120) || cleanText(identity.name, 120);
     const phone = cleanText(args.phone, 40);
-    if (!name || !email) {
+    const province = cleanText(args.province, 80);
+    const municipality = cleanText(args.municipality, 80);
+
+    if (!name || !email || province.length < 2 || municipality.length < 2) {
       throw new ConvexError({
-        code: 'BAD_REQUEST',
-        message: 'Nome e e-mail válidos são obrigatórios.',
+        code: 'INVALID_INPUT',
+        message: 'Nome, e-mail, província e município válidos são obrigatórios.',
       });
     }
 
@@ -88,9 +96,6 @@ export const completeOnboardingProfile = mutation({
     }
 
     const now = Date.now();
-    const province = cleanText(args.province, 80) || 'Luanda';
-    const municipality = cleanText(args.municipality, 80) || province;
-
     const bootstrapAdminEmail = cleanEmail(process.env.INITIAL_SUPER_ADMIN_EMAIL || '');
     const existingSuperAdmins = await ctx.db
       .query('usersProfile')
@@ -101,6 +106,16 @@ export const completeOnboardingProfile = mutation({
       Boolean(bootstrapAdminEmail) &&
       email === bootstrapAdminEmail &&
       existingSuperAdmins.length === 0;
+
+    if (!isInitialBootstrapAdmin && args.role !== 'cidadao') {
+      const orgNameCheck = cleanText(args.organizationName, 140);
+      if (orgNameCheck.length < 2) {
+        throw new ConvexError({
+          code: 'INVALID_INPUT',
+          message: 'O nome oficial da organização é obrigatório para contas institucionais.',
+        });
+      }
+    }
 
     const assignedRole = isInitialBootstrapAdmin ? 'super_admin' : args.role;
     const profileId = await ctx.db.insert('usersProfile', {
@@ -119,7 +134,7 @@ export const completeOnboardingProfile = mutation({
 
     let organizationId = undefined;
     if (!isInitialBootstrapAdmin && args.role !== 'cidadao') {
-      const orgName = cleanText(args.organizationName, 140) || name;
+      const orgName = cleanText(args.organizationName, 140);
       organizationId = await ctx.db.insert('organizations', {
         ownerUserId: profileId,
         organizationName: orgName,
@@ -134,6 +149,7 @@ export const completeOnboardingProfile = mutation({
         email,
         approvalStatus: 'pending_approval',
         verified: false,
+        documentAttachmentIds: [],
         createdAt: now,
         updatedAt: now,
       });
@@ -149,9 +165,69 @@ export const completeOnboardingProfile = mutation({
       details: isInitialBootstrapAdmin
         ? `Super Admin inicial configurado via INITIAL_SUPER_ADMIN_EMAIL.`
         : `Nova conta (${assignedRole}) registada em ${municipality}, ${province}.`,
+      outcome: 'success',
     });
 
     return { profileId, organizationId, alreadyExists: false };
+  },
+});
+
+/**
+ * Allows an authenticated organization (even while `pending_approval`) to attach
+ * verified institutional documentation (`organization_doc` in R2) for admin review.
+ */
+export const submitOrganizationDocument = mutation({
+  args: {
+    attachmentId: v.id('attachments'),
+    registrationCode: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const authCtx = await requireAuth(ctx);
+    if (!authCtx.organization) {
+      throw new ConvexError({
+        code: 'FORBIDDEN',
+        message: 'Apenas contas institucionais podem submeter documentação.',
+      });
+    }
+
+    const attachment = await ctx.db.get(args.attachmentId);
+    if (
+      !attachment ||
+      attachment.linkedEntityType !== 'organization_doc' ||
+      attachment.linkedEntityId !== authCtx.organization._id ||
+      attachment.status === 'rejected' ||
+      attachment.status === 'deleted'
+    ) {
+      throw new ConvexError({
+        code: 'INVALID_ATTACHMENT',
+        message: 'Documento institucional inválido ou não associado a esta organização.',
+      });
+    }
+
+    const existingDocs = authCtx.organization.documentAttachmentIds || [];
+    const nextDocs = existingDocs.includes(attachment._id)
+      ? existingDocs
+      : [...existingDocs, attachment._id].slice(0, 10);
+
+    await ctx.db.patch(authCtx.organization._id, {
+      documentAttachmentIds: nextDocs,
+      registrationCode:
+        cleanText(args.registrationCode, 80) || authCtx.organization.registrationCode,
+      updatedAt: Date.now(),
+    });
+
+    await writeAuditLog(ctx, {
+      actorUserId: authCtx.profile._id,
+      actorName: authCtx.organization.organizationName,
+      actorRole: authCtx.profile.role,
+      action: 'ORG_SUBMIT_DOCUMENT',
+      entity: 'organization',
+      entityId: authCtx.organization._id,
+      details: `Documentação institucional (${attachment.kind}) submetida para revisão.`,
+      outcome: 'success',
+    });
+
+    return { ok: true, documentCount: nextDocs.length };
   },
 });
 
@@ -182,7 +258,7 @@ export const listPublicVerified = query({
 export const getOrganizationDashboard = query({
   args: {},
   handler: async (ctx) => {
-    const { organization } = await requireApprovedOrganization(ctx);
+    const { organization } = await requireApprovedOrg(ctx);
 
     const [assignedCases, teamMembers, campaigns] = await Promise.all([
       ctx.db
@@ -225,6 +301,37 @@ export const getOrganizationDashboard = query({
   },
 });
 
+/**
+ * Returns chronological activity history for cases assigned to the approved organization.
+ */
+export const listOrganizationActivityHistory = query({
+  args: {},
+  handler: async (ctx) => {
+    const { organization } = await requireApprovedOrg(ctx);
+    const assignments = await ctx.db
+      .query('requestAssignments')
+      .withIndex('by_organization_status', (q) => q.eq('organizationId', organization._id))
+      .order('desc')
+      .take(50);
+
+    const uniqueRequestIds = Array.from(new Set(assignments.map((a) => a.requestId)));
+    const historyLists = await Promise.all(
+      uniqueRequestIds.map((requestId) =>
+        ctx.db
+          .query('requestActivityHistory')
+          .withIndex('by_request_created', (q) => q.eq('requestId', requestId))
+          .order('desc')
+          .take(15)
+      )
+    );
+
+    return historyLists
+      .flat()
+      .sort((a, b) => b.createdAt - a.createdAt)
+      .slice(0, 100);
+  },
+});
+
 export const addTeamMember = mutation({
   args: {
     name: v.string(),
@@ -232,13 +339,13 @@ export const addTeamMember = mutation({
     roleTitle: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const { authCtx, organization } = await requireApprovedOrganization(ctx);
+    const { authCtx, organization } = await requireApprovedOrg(ctx);
     const name = cleanText(args.name, 100);
     const email = cleanEmail(args.email);
     const roleTitle = cleanText(args.roleTitle, 80) || 'Colaborador de Campo';
     if (!name || !email) {
       throw new ConvexError({
-        code: 'BAD_REQUEST',
+        code: 'INVALID_INPUT',
         message: 'Informe o nome e o e-mail válido do colaborador.',
       });
     }
@@ -261,6 +368,7 @@ export const addTeamMember = mutation({
       entity: 'organization',
       entityId: organization._id,
       details: `Colaborador ${name} (${roleTitle}) adicionado à equipa.`,
+      outcome: 'success',
     });
 
     return { memberId };
@@ -272,7 +380,7 @@ export const removeTeamMember = mutation({
     memberId: v.id('organizationMembers'),
   },
   handler: async (ctx, args) => {
-    const { authCtx, organization } = await requireApprovedOrganization(ctx);
+    const { authCtx, organization } = await requireApprovedOrg(ctx);
     const member = await ctx.db.get(args.memberId);
     if (!member || member.organizationId !== organization._id) {
       throw new ConvexError({ code: 'NOT_FOUND', message: 'Colaborador não encontrado.' });
@@ -287,9 +395,27 @@ export const removeTeamMember = mutation({
       entity: 'organization',
       entityId: organization._id,
       details: `Colaborador ${member.name} removido da equipa.`,
+      outcome: 'success',
     });
 
     return { ok: true };
+  },
+});
+
+export const adminListOrganizations = query({
+  args: {
+    paginationOpts: paginationOptsValidator,
+    approvalStatus: v.optional(approvalStatusValidator),
+  },
+  handler: async (ctx, args) => {
+    await requireStaffPermission(ctx, 'accounts');
+    const baseQuery = args.approvalStatus
+      ? ctx.db
+          .query('organizations')
+          .withIndex('by_approval_status', (q) => q.eq('approvalStatus', args.approvalStatus!))
+      : ctx.db.query('organizations');
+
+    return baseQuery.order('desc').paginate(args.paginationOpts);
   },
 });
 
@@ -303,6 +429,8 @@ export const adminReviewOrganization = mutation({
   },
   handler: async (ctx, args) => {
     const authCtx = await requireStaffPermission(ctx, 'accounts');
+    await enforceActionRateLimit(ctx, 'admin_op', authCtx.profile._id);
+
     const org = await ctx.db.get(args.organizationId);
     if (!org) {
       throw new ConvexError({ code: 'NOT_FOUND', message: 'Organização não encontrada.' });
@@ -362,6 +490,7 @@ export const adminReviewOrganization = mutation({
       entity: 'organization',
       entityId: org._id,
       details: `Organização "${org.organizationName}" definida como ${args.approvalStatus}.`,
+      outcome: 'success',
     });
 
     return { ok: true, approvalStatus: args.approvalStatus };

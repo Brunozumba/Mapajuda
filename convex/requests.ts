@@ -9,11 +9,11 @@ import {
 import { mutation, query, type Doc } from './lib/server';
 import {
   getAuthenticatedContext,
-  requireApprovedOrganization,
+  requireApprovedOrg,
   requireStaffPermission,
   writeAuditLog,
 } from './lib/rbac';
-import { enforceRateLimit } from './lib/rateLimit';
+import { enforceActionRateLimit } from './lib/rateLimit';
 import {
   applyPrivacyJitter,
   clampAngolaLat,
@@ -24,12 +24,11 @@ import {
   hashTrackingPin,
   inferRequestKind,
   maskPhoneNumber,
-  sha256Hex,
 } from './lib/validation';
 
 /**
  * Strips all private/sensitive fields before sending any request to public clients.
- * Fixes the audit vulnerability where trackingCode PINs and private evidence were exposed publicly.
+ * Ensures trackingPinHash, privateContactPhone, and submittedByName are NEVER leaked.
  */
 function toPublicRequest(doc: Doc<'helpRequests'>) {
   return {
@@ -69,11 +68,18 @@ export const listPublic = query({
     paginationOpts: paginationOptsValidator,
     category: v.optional(socialCategoryValidator),
     province: v.optional(v.string()),
+    municipality: v.optional(v.string()),
+    urgency: v.optional(urgencyLevelValidator),
+    status: v.optional(requestStatusValidator),
     kind: v.optional(requestKindValidator),
     includePending: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
-    const baseQuery = args.category
+    if (args.status === 'rejected' || args.status === 'cancelled') {
+      return { page: [], isDone: true, continueCursor: '' };
+    }
+
+    const indexed = args.category
       ? ctx.db
           .query('helpRequests')
           .withIndex('by_category_status', (q) => q.eq('category', args.category!))
@@ -85,21 +91,78 @@ export const listPublic = query({
       ? ctx.db
           .query('helpRequests')
           .withIndex('by_kind_status', (q) => q.eq('kind', args.kind!))
+      : args.status
+      ? ctx.db
+          .query('helpRequests')
+          .withIndex('by_status_created', (q) => q.eq('status', args.status!))
       : ctx.db.query('helpRequests').withIndex('by_status_created');
 
-    const page = await baseQuery.order('desc').paginate(args.paginationOpts);
-    const filtered = page.page.filter((doc) => {
-      if (doc.status === 'rejected' || doc.status === 'cancelled') return false;
-      if (!args.includePending && doc.status === 'pending_review') return false;
-      if (args.province && doc.province !== args.province) return false;
-      if (args.category && doc.category !== args.category) return false;
-      if (args.kind && doc.kind !== args.kind) return false;
-      return true;
-    });
+    let ordered = indexed
+      .order('desc')
+      .filter((q) =>
+        q.and(q.neq(q.field('status'), 'rejected'), q.neq(q.field('status'), 'cancelled'))
+      );
 
+    if (!args.includePending && args.status !== 'pending_review') {
+      ordered = ordered.filter((q) => q.neq(q.field('status'), 'pending_review'));
+    }
+    if (args.province) {
+      ordered = ordered.filter((q) => q.eq(q.field('province'), args.province!));
+    }
+    if (args.municipality) {
+      ordered = ordered.filter((q) => q.eq(q.field('municipality'), args.municipality!));
+    }
+    if (args.category) {
+      ordered = ordered.filter((q) => q.eq(q.field('category'), args.category!));
+    }
+    if (args.urgency) {
+      ordered = ordered.filter((q) => q.eq(q.field('urgency'), args.urgency!));
+    }
+    if (args.status) {
+      ordered = ordered.filter((q) => q.eq(q.field('status'), args.status!));
+    }
+    if (args.kind) {
+      ordered = ordered.filter((q) => q.eq(q.field('kind'), args.kind!));
+    }
+
+    const page = await ordered.paginate(args.paginationOpts);
     return {
       ...page,
-      page: filtered.map(toPublicRequest),
+      page: page.page.map(toPublicRequest),
+    };
+  },
+});
+
+/**
+ * Public case tracking query: returns sanitized status & public milestone history.
+ * Never exposes trackingPinHash, private phone numbers, or other citizens' private data.
+ */
+export const trackPublicRequest = query({
+  args: {
+    requestId: v.id('helpRequests'),
+  },
+  handler: async (ctx, args) => {
+    const doc = await ctx.db.get(args.requestId);
+    if (!doc || doc.status === 'rejected' || doc.status === 'cancelled') {
+      return null;
+    }
+
+    const history = await ctx.db
+      .query('requestActivityHistory')
+      .withIndex('by_request_created', (q) => q.eq('requestId', doc._id))
+      .order('desc')
+      .take(25);
+
+    return {
+      request: toPublicRequest(doc),
+      timeline: history.map((h) => ({
+        id: h._id,
+        actorType: h.actorType,
+        fromStatus: h.fromStatus,
+        toStatus: h.toStatus,
+        action: h.action,
+        createdAt: new Date(h.createdAt).toISOString(),
+      })),
     };
   },
 });
@@ -110,25 +173,40 @@ export const listAdmin = query({
     status: v.optional(requestStatusValidator),
     category: v.optional(socialCategoryValidator),
     province: v.optional(v.string()),
+    municipality: v.optional(v.string()),
+    urgency: v.optional(urgencyLevelValidator),
+    kind: v.optional(requestKindValidator),
   },
   handler: async (ctx, args) => {
     await requireStaffPermission(ctx, 'requests');
 
-    const baseQuery = args.status
+    const indexed = args.status
       ? ctx.db
           .query('helpRequests')
           .withIndex('by_status_created', (q) => q.eq('status', args.status!))
       : ctx.db.query('helpRequests').withIndex('by_status_created');
 
-    const page = await baseQuery.order('desc').paginate(args.paginationOpts);
-    const filtered = page.page.filter((doc) => {
-      if (args.category && doc.category !== args.category) return false;
-      if (args.province && doc.province !== args.province) return false;
-      return true;
-    });
+    let ordered = indexed.order('desc');
+    if (args.category) {
+      ordered = ordered.filter((q) => q.eq(q.field('category'), args.category!));
+    }
+    if (args.province) {
+      ordered = ordered.filter((q) => q.eq(q.field('province'), args.province!));
+    }
+    if (args.municipality) {
+      ordered = ordered.filter((q) => q.eq(q.field('municipality'), args.municipality!));
+    }
+    if (args.urgency) {
+      ordered = ordered.filter((q) => q.eq(q.field('urgency'), args.urgency!));
+    }
+    if (args.kind) {
+      ordered = ordered.filter((q) => q.eq(q.field('kind'), args.kind!));
+    }
+
+    const page = await ordered.paginate(args.paginationOpts);
 
     const itemsWithMeta = await Promise.all(
-      filtered.map(async (doc) => {
+      page.page.map(async (doc) => {
         const attachments = await ctx.db
           .query('attachments')
           .withIndex('by_entity', (q) =>
@@ -149,6 +227,7 @@ export const listAdmin = query({
         return {
           ...toPublicRequest(doc),
           privateContactPhone: doc.privateContactPhone,
+          submittedByName: doc.submittedByName,
           assignedOrgId: doc.assignedOrgId,
           resolutionAttachmentId: doc.resolutionAttachmentId,
           attachments: verifiedAttachments,
@@ -178,14 +257,16 @@ export const getActivityHistory = query({
 });
 
 /**
- * Public anonymous help request & safety/utility report creation.
- * No login required (Lei n.º 22/11 compliance). Returns one-time PIN ONLY to the caller.
+ * Public help request & safety/utility report creation.
+ * Supports 100% anonymous submissions AND identified submissions WITHOUT requiring an account.
+ * Returns the one-time tracking PIN ONLY in this creation response; stores ONLY its salted SHA-256 hash.
  */
 export const createPublicRequest = mutation({
   args: {
     category: socialCategoryValidator,
     beneficiaryType: v.optional(v.union(v.literal('self'), v.literal('family'), v.literal('other'))),
     safeDisplayName: v.optional(v.string()),
+    submittedByName: v.optional(v.string()),
     isAnonymous: v.optional(v.boolean()),
     householdTotal: v.optional(v.number()),
     childrenCount: v.optional(v.number()),
@@ -202,6 +283,64 @@ export const createPublicRequest = mutation({
     clientFingerprint: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
+    const province = cleanText(args.province, 80);
+    const municipality = cleanText(args.municipality, 80);
+    if (province.length < 2 || municipality.length < 2) {
+      throw new ConvexError({
+        code: 'INVALID_INPUT',
+        message: 'Província e município válidos são obrigatórios.',
+      });
+    }
+
+    if (
+      typeof args.householdTotal === 'number' &&
+      (!Number.isFinite(args.householdTotal) || args.householdTotal < 1 || args.householdTotal > 200)
+    ) {
+      throw new ConvexError({
+        code: 'INVALID_INPUT',
+        message: 'O número de pessoas no agregado deve estar entre 1 e 200.',
+      });
+    }
+    if (
+      typeof args.childrenCount === 'number' &&
+      (!Number.isFinite(args.childrenCount) || args.childrenCount < 0 || args.childrenCount > 100)
+    ) {
+      throw new ConvexError({
+        code: 'INVALID_INPUT',
+        message: 'Número de crianças inválido.',
+      });
+    }
+    if (
+      typeof args.elderlyCount === 'number' &&
+      (!Number.isFinite(args.elderlyCount) || args.elderlyCount < 0 || args.elderlyCount > 100)
+    ) {
+      throw new ConvexError({
+        code: 'INVALID_INPUT',
+        message: 'Número de idosos inválido.',
+      });
+    }
+    if (
+      (typeof args.lat === 'number' && !Number.isFinite(args.lat)) ||
+      (typeof args.lng === 'number' && !Number.isFinite(args.lng))
+    ) {
+      throw new ConvexError({
+        code: 'INVALID_INPUT',
+        message: 'Coordenadas geográficas inválidas.',
+      });
+    }
+
+    const cleanedNeeds = (args.needs || [])
+      .map((n) => cleanText(n, 80))
+      .filter(Boolean)
+      .slice(0, 8);
+    const cleanedNotes = cleanText(args.notes, 800);
+    if (cleanedNeeds.length === 0 && cleanedNotes.length < 5) {
+      throw new ConvexError({
+        code: 'INVALID_INPUT',
+        message: 'Indique pelo menos uma necessidade ou descreva brevemente a ocorrência.',
+      });
+    }
+
     const settings = await ctx.db
       .query('siteSettings')
       .withIndex('by_key', (q) => q.eq('key', 'primary'))
@@ -215,41 +354,42 @@ export const createPublicRequest = mutation({
     }
 
     const authCtx = await getAuthenticatedContext(ctx);
+    const kind = inferRequestKind(args.category);
     const fingerprintSource =
       authCtx?.authUserId || cleanText(args.clientFingerprint, 80) || 'anonymous-public';
-    const rateHash = (await sha256Hex(`req:${fingerprintSource}`)).slice(0, 24);
 
-    await enforceRateLimit(ctx, {
-      bucketKey: `create_request:${rateHash}`,
-      limit: settings?.maxReportsPerHour ?? 20,
-      windowMs: 60 * 60 * 1000,
-      errorMessage:
-        'Limite temporário de envios atingido para evitar spam. Tente novamente mais tarde.',
-    });
+    await enforceActionRateLimit(
+      ctx,
+      kind === 'help_request' ? 'create_request' : 'safety_report',
+      fingerprintSource,
+      `${province}:${municipality}`,
+      {
+        limit: settings?.maxReportsPerHour ?? (kind === 'help_request' ? 20 : 15),
+      }
+    );
 
     const isAnonymous = args.isAnonymous !== false;
-    if (args.category === 'seguranca' && isAnonymous && settings?.allowAnonymousSafetyReports === false) {
+    if (
+      args.category === 'seguranca' &&
+      isAnonymous &&
+      settings?.allowAnonymousSafetyReports === false
+    ) {
       throw new ConvexError({
         code: 'ANONYMOUS_DISABLED',
         message: 'Denúncias anónimas estão temporariamente desactivadas.',
       });
     }
 
-    const province = cleanText(args.province, 80) || 'Luanda';
-    const municipality = cleanText(args.municipality, 80) || province;
     const neighborhood = cleanText(args.neighborhood, 100) || municipality;
-    const kind = inferRequestKind(args.category);
-
     const rawLat = clampAngolaLat(args.lat, -8.8383);
     const rawLng = clampAngolaLng(args.lng, 13.2344);
     const safeCoords = applyPrivacyJitter(rawLat, rawLng);
 
-    const cleanedNeeds = (args.needs || [])
-      .map((n) => cleanText(n, 80))
-      .filter(Boolean)
-      .slice(0, 8);
-
     const rawPhone = cleanText(args.contactPhone, 40);
+    const submittedByName = isAnonymous
+      ? undefined
+      : cleanText(args.submittedByName, 100) || authCtx?.profile.name || undefined;
+
     const contactPhoneProtected =
       rawPhone && !isAnonymous
         ? maskPhoneNumber(rawPhone)
@@ -262,7 +402,9 @@ export const createPublicRequest = mutation({
         ? `Denúncia de Água — ${neighborhood}`
         : args.category === 'energia'
         ? `Denúncia de Luz — ${neighborhood}`
-        : `Pedido Anónimo — ${neighborhood}`;
+        : isAnonymous
+        ? `Pedido Anónimo — ${neighborhood}`
+        : `Pedido Comunitário — ${neighborhood}`;
 
     const initialStatus =
       args.category === 'seguranca'
@@ -281,12 +423,12 @@ export const createPublicRequest = mutation({
       safeDisplayName: cleanText(args.safeDisplayName, 120) || defaultTitle,
       isAnonymous,
       trackingPinAttempts: 0,
-      householdTotal: Math.min(200, Math.max(1, Math.round(args.householdTotal ?? 1))),
-      childrenCount: Math.min(100, Math.max(0, Math.round(args.childrenCount ?? 0))),
-      elderlyCount: Math.min(100, Math.max(0, Math.round(args.elderlyCount ?? 0))),
+      householdTotal: Math.round(args.householdTotal ?? 1),
+      childrenCount: Math.round(args.childrenCount ?? 0),
+      elderlyCount: Math.round(args.elderlyCount ?? 0),
       urgency: args.urgency || 'urgent',
       needs: cleanedNeeds.length > 0 ? cleanedNeeds : ['Apoio prioritário'],
-      notes: cleanText(args.notes, 800),
+      notes: cleanedNotes,
       country: 'Angola',
       province,
       municipality,
@@ -296,6 +438,7 @@ export const createPublicRequest = mutation({
       status: initialStatus,
       contactPhoneProtected,
       privateContactPhone: rawPhone || undefined,
+      submittedByName,
       submittedByUserId: authCtx?.profile._id,
       spamReportsCount: 0,
       createdAt: now,
@@ -310,10 +453,10 @@ export const createPublicRequest = mutation({
       requestId,
       actorType: isAnonymous ? 'citizen_pin' : 'system',
       actorId: authCtx?.profile._id,
-      actorName: isAnonymous ? 'Cidadão Anónimo' : authCtx?.profile.name || 'Cidadão',
+      actorName: isAnonymous ? 'Cidadão Anónimo' : submittedByName || 'Cidadão Identificado',
       toStatus: initialStatus,
       action: 'REQUEST_CREATED',
-      note: `Registo criado em ${municipality}, ${province}.`,
+      note: `Registo (${kind}) criado em ${municipality}, ${province}.`,
       createdAt: now,
     });
 
@@ -333,16 +476,20 @@ export const confirmAnonymousResolution = mutation({
     clientFingerprint: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const rateHash = (
-      await sha256Hex(`pin:${args.requestId}:${cleanText(args.clientFingerprint, 80) || 'anon'}`)
-    ).slice(0, 24);
+    const cleanedPin = cleanText(args.trackingCode, 32);
+    if (!cleanedPin) {
+      throw new ConvexError({
+        code: 'INVALID_INPUT',
+        message: 'Informe o código PIN recebido aquando da submissão.',
+      });
+    }
 
-    await enforceRateLimit(ctx, {
-      bucketKey: `pin_confirm:${rateHash}`,
-      limit: 6,
-      windowMs: 15 * 60 * 1000,
-      errorMessage: 'Demasiadas tentativas de confirmação de PIN. Tente novamente em 15 minutos.',
-    });
+    await enforceActionRateLimit(
+      ctx,
+      'pin_confirm',
+      cleanText(args.clientFingerprint, 80) || 'anon',
+      args.requestId
+    );
 
     const target = await ctx.db.get(args.requestId);
     if (!target) {
@@ -357,23 +504,38 @@ export const confirmAnonymousResolution = mutation({
 
     const now = Date.now();
     if (target.trackingPinLockedUntil && target.trackingPinLockedUntil > now) {
-      throw new ConvexError({
-        code: 'PIN_LOCKED',
+      return {
+        ok: false as const,
+        code: 'PIN_LOCKED' as const,
+        attemptsRemaining: 0,
+        lockedUntil: target.trackingPinLockedUntil,
         message: 'PIN temporariamente bloqueado por excesso de tentativas.',
-      });
+        request: null,
+      };
     }
 
-    const candidateHash = await hashTrackingPin(args.trackingCode, target._id);
+    const candidateHash = await hashTrackingPin(cleanedPin, target._id);
     if (!constantTimeEqual(candidateHash, target.trackingPinHash)) {
       const nextAttempts = target.trackingPinAttempts + 1;
+      const lockedUntil = nextAttempts >= 5 ? now + 15 * 60 * 1000 : undefined;
       await ctx.db.patch(target._id, {
         trackingPinAttempts: nextAttempts,
-        trackingPinLockedUntil: nextAttempts >= 5 ? now + 15 * 60 * 1000 : undefined,
+        trackingPinLockedUntil: lockedUntil,
+        updatedAt: now,
       });
-      throw new ConvexError({
-        code: 'INVALID_PIN',
-        message: 'PIN incorreto. Verifique o código gerado na criação do registo.',
-      });
+
+      // Return structured failure (do NOT throw) so Convex commits the incremented
+      // attempt counter, lockout timestamp, and persistent rate-limit bucket atomically.
+      return {
+        ok: false as const,
+        code: (lockedUntil ? 'PIN_LOCKED' : 'INVALID_PIN') as 'PIN_LOCKED' | 'INVALID_PIN',
+        attemptsRemaining: Math.max(0, 5 - nextAttempts),
+        lockedUntil,
+        message: lockedUntil
+          ? 'PIN temporariamente bloqueado após 5 tentativas falhadas.'
+          : 'PIN incorreto. Verifique o código gerado na criação do registo.',
+        request: null,
+      };
     }
 
     const prevStatus = target.status;
@@ -398,8 +560,16 @@ export const confirmAnonymousResolution = mutation({
       createdAt: now,
     });
 
+    // Returns ONLY the sanitized public projection — never private data of any citizen
     const updated = await ctx.db.get(target._id);
-    return { request: updated ? toPublicRequest(updated) : null };
+    return {
+      ok: true as const,
+      code: 'CONFIRMED' as const,
+      attemptsRemaining: 5,
+      lockedUntil: undefined,
+      message: 'Resolução confirmada com sucesso.',
+      request: updated ? toPublicRequest(updated) : null,
+    };
   },
 });
 
@@ -409,16 +579,12 @@ export const reportSpam = mutation({
     clientFingerprint: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const rateHash = (
-      await sha256Hex(`spam:${args.requestId}:${cleanText(args.clientFingerprint, 80) || 'anon'}`)
-    ).slice(0, 24);
-
-    await enforceRateLimit(ctx, {
-      bucketKey: `spam_report:${rateHash}`,
-      limit: 1,
-      windowMs: 24 * 60 * 60 * 1000,
-      errorMessage: 'Já reportou este registo recentemente.',
-    });
+    await enforceActionRateLimit(
+      ctx,
+      'spam_report',
+      cleanText(args.clientFingerprint, 80) || 'anon',
+      args.requestId
+    );
 
     const target = await ctx.db.get(args.requestId);
     if (!target) {
@@ -439,7 +605,7 @@ export const orgBatchAssume = mutation({
     requestIds: v.array(v.id('helpRequests')),
   },
   handler: async (ctx, args) => {
-    const { authCtx, organization } = await requireApprovedOrganization(ctx);
+    const { authCtx, organization } = await requireApprovedOrg(ctx);
     const uniqueIds = Array.from(new Set(args.requestIds)).slice(0, 25);
     if (uniqueIds.length === 0) {
       throw new ConvexError({
@@ -496,6 +662,7 @@ export const orgBatchAssume = mutation({
         entity: 'help_request',
         entityId: assumedIds.join(','),
         details: `${organization.organizationName} assumiu ${assumedIds.length} caso(s).`,
+        outcome: 'success',
       });
     }
 
@@ -510,7 +677,7 @@ export const orgResolveRequest = mutation({
     resolutionAttachmentId: v.optional(v.id('attachments')),
   },
   handler: async (ctx, args) => {
-    const { authCtx, organization } = await requireApprovedOrganization(ctx);
+    const { authCtx, organization } = await requireApprovedOrg(ctx);
     const summary = cleanText(args.resolutionSummary, 800);
     if (!summary) {
       throw new ConvexError({
@@ -591,10 +758,90 @@ export const orgResolveRequest = mutation({
       entity: 'help_request',
       entityId: target._id,
       details: `${organization.organizationName} concluiu "${target.safeDisplayName}".`,
+      outcome: 'success',
     });
 
     const updated = await ctx.db.get(target._id);
     return { request: updated ? toPublicRequest(updated) : null };
+  },
+});
+
+/**
+ * Allows authorized staff to assign a help request directly to an approved organization.
+ */
+export const adminAssignRequestToOrg = mutation({
+  args: {
+    requestId: v.id('helpRequests'),
+    organizationId: v.id('organizations'),
+    notes: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const authCtx = await requireStaffPermission(ctx, 'requests');
+    await enforceActionRateLimit(ctx, 'admin_op', authCtx.profile._id);
+
+    const [target, organization] = await Promise.all([
+      ctx.db.get(args.requestId),
+      ctx.db.get(args.organizationId),
+    ]);
+
+    if (!target) {
+      throw new ConvexError({ code: 'NOT_FOUND', message: 'Registo não encontrado.' });
+    }
+    if (!organization) {
+      throw new ConvexError({ code: 'NOT_FOUND', message: 'Organização não encontrada.' });
+    }
+    if (organization.approvalStatus !== 'approved' || !organization.verified) {
+      throw new ConvexError({
+        code: 'ORG_PENDING_APPROVAL',
+        message: 'Apenas organizações aprovadas e verificadas podem receber atribuições.',
+      });
+    }
+
+    const now = Date.now();
+    const prevStatus = target.status;
+
+    await ctx.db.patch(target._id, {
+      status: 'in_progress',
+      assignedOrgId: organization._id,
+      assignedOrgName: organization.organizationName,
+      updatedAt: now,
+    });
+
+    const assignmentId = await ctx.db.insert('requestAssignments', {
+      requestId: target._id,
+      organizationId: organization._id,
+      organizationName: organization.organizationName,
+      assignedByUserId: authCtx.profile._id,
+      status: 'active',
+      notes: cleanText(args.notes, 300) || undefined,
+      assignedAt: now,
+      updatedAt: now,
+    });
+
+    await ctx.db.insert('requestActivityHistory', {
+      requestId: target._id,
+      actorType: 'staff',
+      actorId: authCtx.profile._id,
+      actorName: authCtx.profile.name,
+      fromStatus: prevStatus,
+      toStatus: 'in_progress',
+      action: 'ADMIN_ASSIGNED_ORG',
+      note: `Atribuído a ${organization.organizationName}.`,
+      createdAt: now,
+    });
+
+    await writeAuditLog(ctx, {
+      actorUserId: authCtx.profile._id,
+      actorName: authCtx.profile.name,
+      actorRole: authCtx.staff?.accessLevel || authCtx.profile.role,
+      action: 'ADMIN_ASSIGN_REQUEST',
+      entity: 'help_request',
+      entityId: target._id,
+      details: `Pedido "${target.safeDisplayName}" atribuído a ${organization.organizationName}.`,
+      outcome: 'success',
+    });
+
+    return { ok: true, assignmentId };
   },
 });
 
@@ -617,9 +864,17 @@ export const adminCreateRequest = mutation({
   },
   handler: async (ctx, args) => {
     const authCtx = await requireStaffPermission(ctx, 'requests');
+    await enforceActionRateLimit(ctx, 'admin_op', authCtx.profile._id);
+
     const now = Date.now();
-    const province = cleanText(args.province, 80) || 'Luanda';
-    const municipality = cleanText(args.municipality, 80) || province;
+    const province = cleanText(args.province, 80);
+    const municipality = cleanText(args.municipality, 80);
+    if (province.length < 2 || municipality.length < 2) {
+      throw new ConvexError({
+        code: 'INVALID_INPUT',
+        message: 'Província e município válidos são obrigatórios.',
+      });
+    }
     const neighborhood = cleanText(args.neighborhood, 100) || municipality;
     const status = args.status || 'approved';
 
@@ -658,6 +913,7 @@ export const adminCreateRequest = mutation({
       entity: 'help_request',
       entityId: requestId,
       details: `Registo "${cleanText(args.safeDisplayName, 140)}" criado na consola.`,
+      outcome: 'success',
     });
 
     const saved = await ctx.db.get(requestId);
@@ -680,6 +936,8 @@ export const adminUpdateRequest = mutation({
   },
   handler: async (ctx, args) => {
     const authCtx = await requireStaffPermission(ctx, 'requests');
+    await enforceActionRateLimit(ctx, 'admin_op', authCtx.profile._id);
+
     const target = await ctx.db.get(args.requestId);
     if (!target) {
       throw new ConvexError({ code: 'NOT_FOUND', message: 'Registo não encontrado.' });
@@ -728,6 +986,7 @@ export const adminUpdateRequest = mutation({
       entity: 'help_request',
       entityId: target._id,
       details: `Registo "${patch.safeDisplayName || target.safeDisplayName}" atualizado (estado=${patch.status || target.status}).`,
+      outcome: 'success',
     });
 
     const updated = await ctx.db.get(target._id);
@@ -741,6 +1000,8 @@ export const adminDeleteRequest = mutation({
   },
   handler: async (ctx, args) => {
     const authCtx = await requireStaffPermission(ctx, 'requests');
+    await enforceActionRateLimit(ctx, 'admin_op', authCtx.profile._id);
+
     const target = await ctx.db.get(args.requestId);
     if (!target) {
       throw new ConvexError({ code: 'NOT_FOUND', message: 'Registo não encontrado.' });
@@ -755,6 +1016,7 @@ export const adminDeleteRequest = mutation({
       entity: 'help_request',
       entityId: args.requestId,
       details: `Registo "${target.safeDisplayName}" eliminado permanentemente.`,
+      outcome: 'success',
     });
 
     return { ok: true };

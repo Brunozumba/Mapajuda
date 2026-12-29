@@ -21,13 +21,6 @@ import { getCategoryMeta } from '../services/categories';
 import { REGIONS_ANGOLA } from '../services/territory';
 import { stripExifAndCompressImage } from '../utils/imagePrivacy';
 import { getPinColorSpec } from './InteractiveMap';
-import { useFirebase } from '../context/FirebaseProvider';
-import {
-  addOrgTeamMemberInFirestore,
-  orgBatchAssumeRequestsInFirestore,
-  removeOrgTeamMemberInFirestore,
-  updateHelpRequestStatusInFirestore,
-} from '../services/firestoreService';
 
 interface OrganizationPanelViewProps {
   authToken: string | null;
@@ -73,10 +66,6 @@ export const OrganizationPanelView: React.FC<OrganizationPanelViewProps> = ({
   const [memberName, setMemberName] = useState('');
   const [memberEmail, setMemberEmail] = useState('');
   const [memberRole, setMemberRole] = useState('Coordenador de Campo');
-  const { firebaseUser } = useFirebase();
-  const isFirebaseSession = Boolean(
-    firebaseUser && (!authToken || authToken === 'firebase')
-  );
 
   const notify = (msg: string) => {
     setErrorMsg(null);
@@ -148,31 +137,11 @@ export const OrganizationPanelView: React.FC<OrganizationPanelViewProps> = ({
     if (selectedIds.length === 0) return;
     setBusy(true);
     setErrorMsg(null);
-    const orgDisplay = currentUser.organizationName || currentUser.name;
     try {
-      if (isFirebaseSession && firebaseUser) {
-        const firestoreIds = selectedIds.filter((id) => id.startsWith('req_fb_'));
-        const backendIds = selectedIds.filter((id) => !id.startsWith('req_fb_'));
-        if (firestoreIds.length > 0) {
-          await orgBatchAssumeRequestsInFirestore(firestoreIds, firebaseUser.uid, orgDisplay);
-        }
-        if (backendIds.length > 0) {
-          await Promise.all(
-            backendIds.map((id) =>
-              mapaJudaApi.updateRequestStatus(id, 'in_progress', orgDisplay)
-            )
-          );
-        }
-        const total = selectedIds.length;
-        setSelectedIds([]);
-        notify(`${total} caso(s) assumido(s) em lote pela sua organização (Pino Laranja).`);
-        onDataChanged();
-      } else {
-        const res = await mapaJudaApi.orgBatchAssumeRequests(selectedIds, authToken);
-        setSelectedIds([]);
-        notify(`${res.count} caso(s) assumido(s) em lote pela sua organização (Pino Laranja).`);
-        onDataChanged();
-      }
+      const res = await mapaJudaApi.orgBatchAssumeRequests(selectedIds, authToken);
+      setSelectedIds([]);
+      notify(`${res.count} caso(s) assumido(s) em lote pela sua organização (Pino Laranja).`);
+      onDataChanged();
     } catch (err) {
       setErrorMsg((err as Error).message);
     } finally {
@@ -198,29 +167,15 @@ export const OrganizationPanelView: React.FC<OrganizationPanelViewProps> = ({
     if (!resolvingReq || !resolutionSummary.trim()) return;
     setBusy(true);
     setErrorMsg(null);
-    const orgDisplay = currentUser.organizationName || currentUser.name;
     try {
-      if (isFirebaseSession && firebaseUser) {
-        if (resolvingReq.id.startsWith('req_fb_')) {
-          await updateHelpRequestStatusInFirestore(
-            resolvingReq.id,
-            'fulfilled',
-            firebaseUser.uid,
-            { resolutionSummary: resolutionSummary.trim() }
-          );
-        } else {
-          await mapaJudaApi.updateRequestStatus(resolvingReq.id, 'fulfilled', orgDisplay);
-        }
-      } else {
-        await mapaJudaApi.orgResolveRequest(
-          resolvingReq.id,
-          {
-            resolutionSummary: resolutionSummary.trim(),
-            resolutionPhotoUrl: resolutionPhoto,
-          },
-          authToken
-        );
-      }
+      await mapaJudaApi.orgResolveRequest(
+        resolvingReq.id,
+        {
+          resolutionSummary: resolutionSummary.trim(),
+          resolutionPhotoUrl: resolutionPhoto,
+        },
+        authToken
+      );
       setResolvingReq(null);
       setResolutionSummary('');
       setResolutionPhoto(undefined);
@@ -240,23 +195,11 @@ export const OrganizationPanelView: React.FC<OrganizationPanelViewProps> = ({
     setBusy(true);
     setErrorMsg(null);
     try {
-      if (isFirebaseSession && firebaseUser) {
-        const added = await addOrgTeamMemberInFirestore(firebaseUser.uid, {
-          name: memberName.trim(),
-          email: memberEmail.trim(),
-          roleTitle: memberRole.trim(),
-        });
-        onUserUpdated({
-          ...currentUser,
-          teamMembers: [...(currentUser.teamMembers || []), added],
-        });
-      } else {
-        const res = await mapaJudaApi.orgAddTeamMember(
-          { name: memberName.trim(), email: memberEmail.trim(), roleTitle: memberRole.trim() },
-          authToken
-        );
-        onUserUpdated(res.user);
-      }
+      const res = await mapaJudaApi.orgAddTeamMember(
+        { name: memberName.trim(), email: memberEmail.trim(), roleTitle: memberRole.trim() },
+        authToken
+      );
+      onUserUpdated(res.user);
       setMemberName('');
       setMemberEmail('');
       notify('Colaborador adicionado à equipa interna.');
@@ -270,16 +213,8 @@ export const OrganizationPanelView: React.FC<OrganizationPanelViewProps> = ({
   const handleRemoveTeamMember = async (memberId: string) => {
     setBusy(true);
     try {
-      if (isFirebaseSession && firebaseUser) {
-        await removeOrgTeamMemberInFirestore(firebaseUser.uid, memberId);
-        onUserUpdated({
-          ...currentUser,
-          teamMembers: (currentUser.teamMembers || []).filter((m) => m.id !== memberId),
-        });
-      } else {
-        const res = await mapaJudaApi.orgRemoveTeamMember(memberId, authToken);
-        onUserUpdated(res.user);
-      }
+      const res = await mapaJudaApi.orgRemoveTeamMember(memberId, authToken);
+      onUserUpdated(res.user);
       notify('Colaborador removido da equipa.');
     } catch (err) {
       setErrorMsg((err as Error).message);

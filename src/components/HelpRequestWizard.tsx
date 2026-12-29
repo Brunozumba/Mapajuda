@@ -129,8 +129,8 @@ export const HelpRequestWizard: React.FC<HelpRequestWizardProps> = ({
     setMediaError(null);
   };
 
-  const handleFinalSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleFinalSubmit = async () => {
+    if (step !== 3 || submitting || processingMedia) return;
     setSubmitting(true);
     try {
       const region = REGIONS_ANGOLA.find((r) => r.name === province) || REGIONS_ANGOLA[0];
@@ -262,7 +262,7 @@ export const HelpRequestWizard: React.FC<HelpRequestWizardProps> = ({
               </button>
             </div>
           ) : (
-            <form onSubmit={handleFinalSubmit} className="space-y-4">
+            <form onSubmit={(e) => e.preventDefault()} className="space-y-4">
               {/* STEP 1: Compact Category Grid, Needs & Urgency */}
               {step === 1 && (
                 <div className="space-y-4">
@@ -639,8 +639,12 @@ export const HelpRequestWizard: React.FC<HelpRequestWizardProps> = ({
 
                 {step < 3 ? (
                   <button
+                    key="wizard-next-step"
                     type="button"
-                    onClick={() => setStep((prev) => (prev + 1) as 1 | 2 | 3)}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setStep((prev) => (prev < 3 ? ((prev + 1) as 1 | 2 | 3) : prev));
+                    }}
                     className="inline-flex items-center gap-1 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-white bg-slate-900 hover:bg-slate-800 cursor-pointer"
                   >
                     <span>Continuar</span>
@@ -648,7 +652,9 @@ export const HelpRequestWizard: React.FC<HelpRequestWizardProps> = ({
                   </button>
                 ) : (
                   <button
-                    type="submit"
+                    key="wizard-publish-request"
+                    type="button"
+                    onClick={handleFinalSubmit}
                     disabled={submitting || processingMedia}
                     className="px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-white bg-red-600 hover:bg-red-700 disabled:opacity-60 cursor-pointer"
                   >

@@ -10,8 +10,32 @@ export interface AuthContextProfile {
 }
 
 /**
- * Resolves the authenticated Better Auth identity to the MapaJuda `usersProfile`
- * and enforces moderation status (suspended/blocked/banned) strictly on the backend.
+ * Verifies that an account is in `active` moderation status.
+ * Suspended, blocked, or banned accounts are strictly blocked from protected operations.
+ */
+export function requireActiveAccount(profile: Doc<'usersProfile'>): Doc<'usersProfile'> {
+  if (profile.moderationStatus !== 'active') {
+    throw new ConvexError({
+      code: 'ACCOUNT_RESTRICTED',
+      moderationStatus: profile.moderationStatus,
+      message:
+        profile.moderationStatus === 'banned'
+          ? 'Esta conta foi banida permanentemente pela administração.'
+          : profile.moderationStatus === 'blocked'
+          ? 'Esta conta encontra-se bloqueada.'
+          : 'Esta conta encontra-se suspensa temporariamente.',
+    });
+  }
+  return profile;
+}
+
+/**
+ * Resolves the authenticated identity (issued by Better Auth via `@convex-dev/better-auth`
+ * in Phase 4) to the MapaJuda `usersProfile` and enforces active account status strictly on the backend.
+ *
+ * IMPORTANT (Phase 3 -> Phase 4 boundary):
+ * No provisional or mock auth tokens are accepted here; `ctx.auth.getUserIdentity()` relies
+ * exclusively on signed JWT identities validated by the Convex runtime.
  */
 export async function getAuthenticatedContext(
   ctx: QueryCtx | MutationCtx
@@ -27,18 +51,7 @@ export async function getAuthenticatedContext(
 
   if (!profile) return null;
 
-  if (profile.moderationStatus !== 'active') {
-    throw new ConvexError({
-      code: 'ACCOUNT_RESTRICTED',
-      moderationStatus: profile.moderationStatus,
-      message:
-        profile.moderationStatus === 'banned'
-          ? 'Esta conta foi banida permanentemente pela administração.'
-          : profile.moderationStatus === 'blocked'
-          ? 'Esta conta encontra-se bloqueada.'
-          : 'Esta conta encontra-se suspensa temporariamente.',
-    });
-  }
+  requireActiveAccount(profile);
 
   const [staff, organization] = await Promise.all([
     ctx.db
@@ -59,7 +72,10 @@ export async function getAuthenticatedContext(
   };
 }
 
-export async function requireAuthenticatedContext(
+/**
+ * Requires an authenticated, active MapaJuda user session.
+ */
+export async function requireAuth(
   ctx: QueryCtx | MutationCtx
 ): Promise<AuthContextProfile> {
   const authCtx = await getAuthenticatedContext(ctx);
@@ -69,12 +85,19 @@ export async function requireAuthenticatedContext(
       message: 'Autenticação obrigatória para realizar esta operação.',
     });
   }
+  requireActiveAccount(authCtx.profile);
   return authCtx;
 }
 
+export const requireAuthenticatedContext = requireAuth;
+
 export function isSuperAdmin(authCtx: AuthContextProfile): boolean {
   if (authCtx.profile.role === 'super_admin') return true;
-  return Boolean(authCtx.staff && authCtx.staff.accessLevel === 'super_admin');
+  return Boolean(
+    authCtx.staff &&
+      authCtx.staff.status === 'active' &&
+      authCtx.staff.accessLevel === 'super_admin'
+  );
 }
 
 export function hasStaffPermission(
@@ -87,27 +110,31 @@ export function hasStaffPermission(
 }
 
 /**
- * Enforces granular internal staff RBAC strictly on the backend.
- * Fixes the audit finding where read-only analysts could call admin mutation endpoints.
+ * Enforces explicit granular staff RBAC strictly on the backend.
+ * An analyst with only `['dashboard', 'analytics']` cannot execute mutations or super-admin operations.
  */
 export async function requireStaffPermission(
   ctx: QueryCtx | MutationCtx,
   permission: StaffPermission
 ): Promise<AuthContextProfile> {
-  const authCtx = await requireAuthenticatedContext(ctx);
+  const authCtx = await requireAuth(ctx);
   if (!hasStaffPermission(authCtx, permission)) {
     throw new ConvexError({
       code: 'FORBIDDEN',
+      permission,
       message: 'Não tem permissão administrativa para executar esta operação.',
     });
   }
   return authCtx;
 }
 
+/**
+ * Restricts critical operations exclusively to active Super Administrators.
+ */
 export async function requireSuperAdmin(
   ctx: QueryCtx | MutationCtx
 ): Promise<AuthContextProfile> {
-  const authCtx = await requireAuthenticatedContext(ctx);
+  const authCtx = await requireAuth(ctx);
   if (!isSuperAdmin(authCtx)) {
     throw new ConvexError({
       code: 'FORBIDDEN',
@@ -118,13 +145,13 @@ export async function requireSuperAdmin(
 }
 
 /**
- * Enforces that an organization is explicitly approved and verified by an administrator
- * before assuming/resolving cases, managing org team, or publishing official campaigns.
+ * Enforces that an institutional account is active AND explicitly approved & verified
+ * by an administrator before assuming/resolving cases, managing org team, or publishing campaigns.
  */
-export async function requireApprovedOrganization(
+export async function requireApprovedOrg(
   ctx: QueryCtx | MutationCtx
 ): Promise<{ authCtx: AuthContextProfile; organization: Doc<'organizations'> }> {
-  const authCtx = await requireAuthenticatedContext(ctx);
+  const authCtx = await requireAuth(ctx);
   if (!authCtx.organization) {
     throw new ConvexError({
       code: 'FORBIDDEN',
@@ -147,6 +174,8 @@ export async function requireApprovedOrganization(
   return { authCtx, organization: authCtx.organization };
 }
 
+export const requireApprovedOrganization = requireApprovedOrg;
+
 export async function writeAuditLog(
   ctx: MutationCtx,
   entry: {
@@ -157,6 +186,7 @@ export async function writeAuditLog(
     entity: string;
     entityId: string;
     details: string;
+    outcome?: 'success' | 'denied' | 'error';
     ipHash?: string;
   }
 ): Promise<void> {
@@ -168,6 +198,7 @@ export async function writeAuditLog(
     entity: entry.entity,
     entityId: entry.entityId,
     details: entry.details,
+    outcome: entry.outcome ?? 'success',
     ipHash: entry.ipHash,
     createdAt: Date.now(),
   });

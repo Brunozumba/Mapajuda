@@ -206,9 +206,8 @@ export const SafetyReportModal: React.FC<SafetyReportModalProps> = ({
     setMediaError(null);
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!notes.trim()) return;
+  const handleSubmit = async () => {
+    if (step !== 2 || submitting || processingMedia || !notes.trim()) return;
     setSubmitting(true);
     try {
       const region = REGIONS_ANGOLA.find((r) => r.name === province) || REGIONS_ANGOLA[0];
@@ -343,7 +342,7 @@ export const SafetyReportModal: React.FC<SafetyReportModalProps> = ({
               </button>
             </div>
           ) : (
-            <form onSubmit={handleSubmit} className="space-y-4">
+            <form onSubmit={(e) => e.preventDefault()} className="space-y-4">
               {/* STEP 1: Channel, Type, Urgency & Location */}
               {step === 1 && (
                 <div className="space-y-3.5">
@@ -660,8 +659,12 @@ export const SafetyReportModal: React.FC<SafetyReportModalProps> = ({
 
                 {step === 1 ? (
                   <button
+                    key="safety-next-step"
                     type="button"
-                    onClick={() => setStep(2)}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setStep(2);
+                    }}
                     className={`inline-flex items-center gap-1 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-white cursor-pointer ${cfg.accentBg} ${cfg.accentHover}`}
                   >
                     <span>Continuar</span>
@@ -669,7 +672,9 @@ export const SafetyReportModal: React.FC<SafetyReportModalProps> = ({
                   </button>
                 ) : (
                   <button
-                    type="submit"
+                    key="safety-publish-report"
+                    type="button"
+                    onClick={handleSubmit}
                     disabled={submitting || processingMedia || !notes.trim()}
                     className={`px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold text-white disabled:opacity-60 cursor-pointer ${cfg.accentBg} ${cfg.accentHover}`}
                   >

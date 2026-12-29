@@ -154,6 +154,7 @@ export default defineSchema({
     email: v.string(),
     approvalStatus: approvalStatusValidator,
     verified: v.boolean(),
+    documentAttachmentIds: v.optional(v.array(v.id('attachments'))),
     approvedAt: v.optional(v.number()),
     approvedBy: v.optional(v.string()),
     rejectionReason: v.optional(v.string()),
@@ -249,6 +250,7 @@ export default defineSchema({
     contactPhoneProtected: v.string(),
     // Contacto opcional privado: acessível apenas a staff autorizado ou ONG atribuída
     privateContactPhone: v.optional(v.string()),
+    submittedByName: v.optional(v.string()),
     submittedByUserId: v.optional(v.id('usersProfile')),
     assignedOrgId: v.optional(v.id('organizations')),
     assignedOrgName: v.optional(v.string()),
@@ -654,12 +656,14 @@ export default defineSchema({
     entity: v.string(),
     entityId: v.string(),
     details: v.string(),
+    outcome: v.optional(v.union(v.literal('success'), v.literal('denied'), v.literal('error'))),
     ipHash: v.optional(v.string()),
     createdAt: v.number(),
   })
     .index('by_created', ['createdAt'])
     .index('by_entity', ['entity', 'entityId'])
-    .index('by_actor', ['actorUserId']),
+    .index('by_actor', ['actorUserId'])
+    .index('by_action', ['action']),
 
   rateLimits: defineTable({
     bucketKey: v.string(),
@@ -675,7 +679,7 @@ export default defineSchema({
     sourceSystem: v.union(
       v.literal('legacy_json'),
       v.literal('neon_postgres'),
-      v.literal('firebase_firestore')
+      v.literal('legacy_external')
     ),
     entityType: v.string(),
     legacyId: v.string(),

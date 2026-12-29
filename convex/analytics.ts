@@ -1,12 +1,12 @@
 import { v } from 'convex/values';
 import { mutation, query } from './lib/server';
 import { requireStaffPermission } from './lib/rbac';
-import { enforceRateLimit } from './lib/rateLimit';
+import { enforceActionRateLimit } from './lib/rateLimit';
 import { cleanText, sha256Hex, todayIsoDate } from './lib/validation';
 
 /**
  * Atomic per-day/per-page visit recording.
- * Eliminates the single-JSON-blob race condition found in the legacy database.
+ * Uses Convex serializable transactions so concurrent visits never suffer lost updates.
  */
 export const recordVisit = mutation({
   args: {
@@ -20,11 +20,7 @@ export const recordVisit = mutation({
     const visitorRaw = cleanText(args.visitorId, 64) || 'anonymous';
     const visitorHash = (await sha256Hex(`vis:${visitorRaw}`)).slice(0, 24);
 
-    await enforceRateLimit(ctx, {
-      bucketKey: `visit:${visitorHash}`,
-      limit: 120,
-      windowMs: 60 * 60 * 1000,
-    });
+    await enforceActionRateLimit(ctx, 'visit', visitorHash, page);
 
     const date = todayIsoDate();
     const now = Date.now();
@@ -68,12 +64,12 @@ export const recordVisit = mutation({
 });
 
 /**
- * Live impact KPIs and dynamic UN SDG counts derived from normalized tables.
+ * Live impact KPIs derived strictly from normalized tables (zero personal data exposed).
  */
 export const getPublicImpactMetrics = query({
   args: {},
   handler: async (ctx) => {
-    const [requests, points, campaigns, donations, surpluses, volunteers, orgs] =
+    const [requests, points, campaigns, donations, surpluses, volunteers, orgs, assignments] =
       await Promise.all([
         ctx.db.query('helpRequests').collect(),
         ctx.db.query('distributionPoints').collect(),
@@ -91,16 +87,22 @@ export const getPublicImpactMetrics = query({
           .query('organizations')
           .withIndex('by_approval_status', (q) => q.eq('approvalStatus', 'approved'))
           .collect(),
+        ctx.db.query('requestAssignments').collect(),
       ]);
 
-    const fulfilled = requests.filter((r) => r.status === 'fulfilled');
-    const active = requests.filter(
+    const visibleRequests = requests.filter(
+      (r) => r.status !== 'rejected' && r.status !== 'cancelled'
+    );
+    const fulfilled = visibleRequests.filter((r) => r.status === 'fulfilled');
+    const active = visibleRequests.filter(
       (r) =>
         r.status === 'approved' ||
         r.status === 'in_progress' ||
         r.status === 'matched' ||
         r.status === 'pending_review'
     );
+    const reportsCount = visibleRequests.filter((r) => r.kind !== 'help_request').length;
+    const helpRequestsCount = visibleRequests.filter((r) => r.kind === 'help_request').length;
     const peopleFromFulfilled = fulfilled.reduce((acc, r) => acc + r.householdTotal, 0);
     const verifiedDonationsTotal = donations.reduce((acc, d) => acc + (d.amount || 0), 0);
     const rescuedKg = surpluses.reduce(
@@ -113,8 +115,7 @@ export const getPublicImpactMetrics = query({
     );
 
     const categoryCounts: Record<string, number> = {};
-    for (const r of requests) {
-      if (r.status === 'rejected') continue;
+    for (const r of visibleRequests) {
       categoryCounts[r.category] = (categoryCounts[r.category] || 0) + 1;
     }
 
@@ -126,11 +127,145 @@ export const getPublicImpactMetrics = query({
       financialDonationsTotal: verifiedDonationsTotal,
       activeVolunteers: volunteers.length,
       registeredOrganizations: orgs.filter((o) => o.verified).length,
+      institutionalActivitiesCount: assignments.length,
+      helpRequestsCount,
+      reportsCount,
       activeCasesCount: active.length,
       resolvedCasesCount: fulfilled.length,
       supportPointsCount: points.length,
       categoryCounts,
     };
+  },
+});
+
+/**
+ * Aggregated public metrics grouped by province and social category (zero PII).
+ */
+export const getMetricsByProvinceAndCategory = query({
+  args: {},
+  handler: async (ctx) => {
+    const [requests, orgs, points] = await Promise.all([
+      ctx.db.query('helpRequests').collect(),
+      ctx.db
+        .query('organizations')
+        .withIndex('by_approval_status', (q) => q.eq('approvalStatus', 'approved'))
+        .collect(),
+      ctx.db.query('distributionPoints').collect(),
+    ]);
+
+    const byProvince: Record<
+      string,
+      {
+        totalRequests: number;
+        totalReports: number;
+        resolved: number;
+        activeOrgs: number;
+        supportPoints: number;
+      }
+    > = {};
+
+    const byCategory: Record<string, { total: number; resolved: number; active: number }> = {};
+
+    const ensureProvince = (province: string) => {
+      if (!byProvince[province]) {
+        byProvince[province] = {
+          totalRequests: 0,
+          totalReports: 0,
+          resolved: 0,
+          activeOrgs: 0,
+          supportPoints: 0,
+        };
+      }
+      return byProvince[province];
+    };
+
+    for (const r of requests) {
+      if (r.status === 'rejected' || r.status === 'cancelled') continue;
+      const pEntry = ensureProvince(r.province);
+      if (r.kind === 'help_request') pEntry.totalRequests += 1;
+      else pEntry.totalReports += 1;
+      if (r.status === 'fulfilled') pEntry.resolved += 1;
+
+      if (!byCategory[r.category]) {
+        byCategory[r.category] = { total: 0, resolved: 0, active: 0 };
+      }
+      byCategory[r.category].total += 1;
+      if (r.status === 'fulfilled') byCategory[r.category].resolved += 1;
+      else byCategory[r.category].active += 1;
+    }
+
+    for (const org of orgs) {
+      if (!org.verified) continue;
+      ensureProvince(org.province).activeOrgs += 1;
+    }
+
+    for (const pt of points) {
+      ensureProvince(pt.province).supportPoints += 1;
+    }
+
+    return { byProvince, byCategory };
+  },
+});
+
+/**
+ * Public UN SDG indicators for Angola aligned with Agenda 2030 (zero PII).
+ */
+export const getSdgIndicators = query({
+  args: {},
+  handler: async (ctx) => {
+    const [requests, points, campaigns, groups, orgs] = await Promise.all([
+      ctx.db.query('helpRequests').collect(),
+      ctx.db.query('distributionPoints').collect(),
+      ctx.db.query('campaigns').collect(),
+      ctx.db.query('helpGroups').collect(),
+      ctx.db
+        .query('organizations')
+        .withIndex('by_approval_status', (q) => q.eq('approvalStatus', 'approved'))
+        .collect(),
+    ]);
+
+    const visibleRequests = requests.filter(
+      (r) => r.status !== 'rejected' && r.status !== 'cancelled'
+    );
+    const verifiedOrgs = orgs.filter((o) => o.verified);
+
+    const sdgCategoryMap: Array<{ sdg: number; title: string; category?: string }> = [
+      { sdg: 1, title: 'Erradicação da Pobreza', category: 'vulneraveis' },
+      { sdg: 2, title: 'Fome Zero e Agricultura Sustentável', category: 'alimentacao' },
+      { sdg: 3, title: 'Saúde e Bem-Estar', category: 'saude' },
+      { sdg: 4, title: 'Educação de Qualidade', category: 'educacao' },
+      { sdg: 6, title: 'Água Potável e Saneamento', category: 'agua' },
+      { sdg: 7, title: 'Energia Limpa e Acessível', category: 'energia' },
+      { sdg: 8, title: 'Trabalho Decente e Crescimento Económico', category: 'emprego' },
+      { sdg: 11, title: 'Cidades e Comunidades Sustentáveis', category: 'habitacao' },
+      { sdg: 16, title: 'Paz, Justiça e Instituições Eficazes', category: 'seguranca' },
+      { sdg: 17, title: 'Parcerias e Meios de Implementação' },
+    ];
+
+    return sdgCategoryMap.map((item) => {
+      if (!item.category) {
+        return {
+          sdg: item.sdg,
+          title: item.title,
+          totalActions: verifiedOrgs.length + campaigns.length + groups.length,
+          resolvedCases: visibleRequests.filter((r) => r.status === 'fulfilled').length,
+        };
+      }
+
+      const catRequests = visibleRequests.filter((r) => r.category === item.category);
+      const catPoints = points.filter((p) => p.category === item.category);
+      const catCampaigns = campaigns.filter((c) => c.category === item.category);
+      const catGroups = groups.filter((g) => g.category === item.category);
+
+      return {
+        sdg: item.sdg,
+        title: item.title,
+        category: item.category,
+        totalActions:
+          catRequests.length + catPoints.length + catCampaigns.length + catGroups.length,
+        resolvedCases: catRequests.filter((r) => r.status === 'fulfilled').length,
+      };
+    });
   },
 });
 

@@ -37,18 +37,6 @@ import {
 import { mapaJudaApi, getFallbackBootstrap } from './services/api';
 import { DEFAULT_PAGE_TEXTS } from './services/pageTextDefaults';
 import { UN_SDGS_ANGOLA } from './services/sdgs';
-import { useFirebase } from './context/FirebaseProvider';
-import {
-  applyVolunteerTaskAtomicallyInFirestore,
-  createDistributionPointInFirestore,
-  createDonationInFirestore,
-  createHelpRequestInFirestore,
-  createVolunteerInFirestore,
-  fetchPublicFirestoreSnapshot,
-  flagSpamHelpRequestInFirestore,
-  joinHelpGroupAtomicallyInFirestore,
-  updateHelpRequestStatusInFirestore,
-} from './services/firestoreService';
 import type {
   HelpRequest,
   Organization,
@@ -104,20 +92,9 @@ export default function App() {
   );
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
 
-  // In-memory Auth Session + Firebase Auth sync
-  const { authReady, firebaseUser, firebaseAccount, signOutFirebase } = useFirebase();
+  // In-memory Auth Session
   const [authToken, setAuthToken] = useState<string | null>(null);
   const [currentUser, setCurrentUser] = useState<AccountUser | null>(null);
-
-  useEffect(() => {
-    if (firebaseAccount && (!authToken || authToken === 'firebase')) {
-      setCurrentUser(firebaseAccount);
-      setAuthToken('firebase');
-    } else if (!firebaseAccount && authToken === 'firebase') {
-      setCurrentUser(null);
-      setAuthToken(null);
-    }
-  }, [firebaseAccount, authToken]);
 
   // Domain Data State
   const [helpRequests, setHelpRequests] = useState<HelpRequest[]>(initialData.helpRequests);
@@ -216,88 +193,42 @@ export default function App() {
   const syncFromBackend = useCallback(async () => {
     setIsSyncing(true);
     try {
-      const [config, data, fsSnap] = await Promise.all([
+      const [config, data] = await Promise.all([
         mapaJudaApi.getConfig(),
         mapaJudaApi.getBootstrap(),
-        authReady ? fetchPublicFirestoreSnapshot().catch(() => null) : Promise.resolve(null),
       ]);
       if (config.mapboxToken) {
         setMapboxToken(config.mapboxToken);
       }
-      const mergeById = <T extends { id: string }>(primary: T[], secondary: T[]): T[] => {
-        const seen = new Set<string>();
-        const out: T[] = [];
-        for (const item of [...primary, ...secondary]) {
-          if (!seen.has(item.id)) {
-            seen.add(item.id);
-            out.push(item);
-          }
-        }
-        return out;
-      };
-      setHelpRequests(
-        fsSnap ? mergeById(fsSnap.helpRequests, data.helpRequests) : data.helpRequests
-      );
+      setHelpRequests(data.helpRequests);
       setOrganizations(data.organizations);
-      setDistributionPoints(
-        fsSnap
-          ? mergeById(fsSnap.distributionPoints, data.distributionPoints)
-          : data.distributionPoints
-      );
+      setDistributionPoints(data.distributionPoints);
       setSurpluses(data.surpluses);
-      setCampaigns(fsSnap ? mergeById(fsSnap.campaigns, data.campaigns) : data.campaigns);
-      setHelpGroups(
-        fsSnap
-          ? mergeById(fsSnap.helpGroups, data.helpGroups || [])
-          : data.helpGroups || []
-      );
-      setVolunteers(
-        fsSnap ? mergeById(fsSnap.volunteers, data.volunteers) : data.volunteers
-      );
-      setTasks(
-        fsSnap ? mergeById(fsSnap.volunteerTasks, data.volunteerTasks) : data.volunteerTasks
-      );
+      setCampaigns(data.campaigns);
+      setHelpGroups(data.helpGroups || []);
+      setVolunteers(data.volunteers);
+      setTasks(data.volunteerTasks);
       if (data.siteConfig) {
-        const mergedPageTexts: PageTextsConfig = {
-          ...DEFAULT_PAGE_TEXTS,
-          ...(data.siteConfig.pageTexts || {}),
-          ...(fsSnap?.siteSettingsPatch?.pageTexts || {}),
-        };
-        const mergedConfig: SiteConfig = {
+        setSiteConfig({
           ...data.siteConfig,
-          ...(fsSnap?.siteSettingsPatch || {}),
-          pageTexts: mergedPageTexts,
-          platformSupport: {
-            ...data.siteConfig.platformSupport,
-            ...(fsSnap?.siteSettingsPatch?.platformSupport || {}),
-            transparencyReports:
-              fsSnap && fsSnap.transparencyReports.length > 0
-                ? mergeById(
-                    fsSnap.transparencyReports,
-                    data.siteConfig.platformSupport.transparencyReports
-                  )
-                : data.siteConfig.platformSupport.transparencyReports,
+          pageTexts: {
+            ...DEFAULT_PAGE_TEXTS,
+            ...(data.siteConfig.pageTexts || {}),
           },
-        };
-        setSiteConfig(mergedConfig);
+        });
       }
-      setBroadcasts(
-        fsSnap
-          ? mergeById(fsSnap.broadcasts || [], data.broadcasts || [])
-          : data.broadcasts || []
-      );
+      setBroadcasts(data.broadcasts || []);
       setMetrics(data.metrics);
     } finally {
       setIsSyncing(false);
     }
-  }, [authReady]);
+  }, []);
 
   useEffect(() => {
-    if (!authReady) return;
     syncFromBackend();
     const timer = window.setInterval(syncFromBackend, 45000);
     return () => window.clearInterval(timer);
-  }, [authReady, syncFromBackend]);
+  }, [syncFromBackend]);
 
   // Anonymous visit & navigation analytics (Privacy-by-Design: no PII, random session ID only)
   useEffect(() => {
@@ -399,10 +330,7 @@ export default function App() {
 
   const handleLogout = async () => {
     try {
-      if (firebaseUser) {
-        await signOutFirebase();
-      }
-      if (authToken && authToken !== 'firebase') {
+      if (authToken) {
         await mapaJudaApi.logout(authToken);
       }
     } catch {
@@ -420,23 +348,9 @@ export default function App() {
     payload: Partial<HelpRequest> & { contactPhone?: string }
   ): Promise<string | void> => {
     try {
-      let createdReq: HelpRequest;
-      let pinCode: string | undefined;
-      const hasMedia = Array.isArray(payload.mediaAttachments) && payload.mediaAttachments.length > 0;
-      const isBasicBackendSession = Boolean(authToken && authToken !== 'firebase');
-
-      if (!hasMedia && !isBasicBackendSession) {
-        // Persist directly to Firestore for BOTH verified Google users AND 100% anonymous citizens
-        createdReq = await createHelpRequestInFirestore(
-          payload,
-          firebaseUser?.emailVerified ? firebaseUser.uid : null
-        );
-        pinCode = createdReq.trackingCode;
-      } else {
-        const res = await mapaJudaApi.createHelpRequest(payload);
-        createdReq = res.request;
-        pinCode = res.trackingCode || res.request.trackingCode;
-      }
+      const res = await mapaJudaApi.createHelpRequest(payload);
+      const createdReq = res.request;
+      const pinCode = res.trackingCode || res.request.trackingCode;
       setHelpRequests((prev) => [createdReq, ...prev.filter((r) => r.id !== createdReq.id)]);
       const toastByCat =
         payload.category === 'seguranca'
@@ -468,11 +382,7 @@ export default function App() {
 
   const handleReportSpam = async (requestId: string) => {
     try {
-      if (firebaseUser?.emailVerified && requestId.startsWith('req_fb_')) {
-        await flagSpamHelpRequestInFirestore(requestId);
-      } else {
-        await mapaJudaApi.reportSpam(requestId);
-      }
+      await mapaJudaApi.reportSpam(requestId);
       showToast('Registo sinalizado para revisão da equipa de moderação.');
       syncFromBackend();
     } catch {
@@ -482,9 +392,7 @@ export default function App() {
 
   const handleCreateSupportPoint = async (payload: Partial<DistributionPoint>) => {
     try {
-      const point = firebaseUser?.emailVerified
-        ? await createDistributionPointInFirestore(payload, firebaseUser.uid)
-        : (await mapaJudaApi.createSupportPoint(payload)).point;
+      const { point } = await mapaJudaApi.createSupportPoint(payload);
       setDistributionPoints((prev) => [point, ...prev.filter((p) => p.id !== point.id)]);
       showToast(`Ponto de apoio "${point.name}" publicado no MapaJuda.`);
       syncFromBackend();
@@ -495,11 +403,7 @@ export default function App() {
 
   const handleDonationComplete = async (donation: Partial<Donation>) => {
     try {
-      if (firebaseUser?.emailVerified) {
-        await createDonationInFirestore(donation, firebaseUser.uid);
-      } else {
-        await mapaJudaApi.createDonation(donation);
-      }
+      await mapaJudaApi.createDonation(donation);
       showToast('Doação registada com sucesso! Obrigado pela solidariedade.');
       syncFromBackend();
     } catch {
@@ -522,13 +426,7 @@ export default function App() {
 
   const handleMarkRequestFulfilled = async (requestId: string) => {
     try {
-      if (firebaseUser?.emailVerified && requestId.startsWith('req_fb_')) {
-        await updateHelpRequestStatusInFirestore(requestId, 'fulfilled', firebaseUser.uid, {
-          resolutionSummary: 'Caso marcado como atendido na rede MapaJuda.',
-        });
-      } else {
-        await mapaJudaApi.updateRequestStatus(requestId, 'fulfilled');
-      }
+      await mapaJudaApi.updateRequestStatus(requestId, 'fulfilled');
       showToast('Caso marcado como atendido. Obrigado por ajudar!');
       syncFromBackend();
     } catch {
@@ -541,16 +439,7 @@ export default function App() {
     const actorName =
       currentUser?.organizationName || currentUser?.name || 'Voluntário da Rede MapaJuda';
     try {
-      if (firebaseUser?.emailVerified && helpingRequest.id.startsWith('req_fb_')) {
-        await updateHelpRequestStatusInFirestore(
-          helpingRequest.id,
-          'in_progress',
-          firebaseUser.uid,
-          { matchedOrgName: actorName }
-        );
-      } else {
-        await mapaJudaApi.updateRequestStatus(helpingRequest.id, 'in_progress', actorName);
-      }
+      await mapaJudaApi.updateRequestStatus(helpingRequest.id, 'in_progress', actorName);
       showToast(`Compromisso registado para apoiar ${helpingRequest.safeDisplayName}.`);
       setHelpingRequest(null);
       syncFromBackend();
@@ -561,12 +450,7 @@ export default function App() {
 
   const handleRegisterVolunteer = async (vol: Partial<Volunteer>) => {
     try {
-      if (firebaseUser?.emailVerified) {
-        const created = await createVolunteerInFirestore(vol, firebaseUser.uid);
-        setVolunteers((prev) => [created, ...prev.filter((v) => v.id !== created.id)]);
-      } else {
-        await mapaJudaApi.registerVolunteer(vol);
-      }
+      await mapaJudaApi.registerVolunteer(vol);
       showToast('Inscrição como voluntário concluída com sucesso!');
       syncFromBackend();
     } catch {
@@ -576,15 +460,7 @@ export default function App() {
 
   const handleApplyTask = async (taskId: string) => {
     try {
-      if (firebaseUser?.emailVerified && taskId.startsWith('task_fb_')) {
-        await applyVolunteerTaskAtomicallyInFirestore(
-          taskId,
-          firebaseUser.uid,
-          currentUser?.name || firebaseUser.displayName || 'Voluntário'
-        );
-      } else {
-        await mapaJudaApi.applyToTask(taskId);
-      }
+      await mapaJudaApi.applyToTask(taskId);
       showToast('Candidatura confirmada na missão comunitária!');
       syncFromBackend();
     } catch {
@@ -594,21 +470,9 @@ export default function App() {
 
   const handleJoinHelpGroup = async (groupId: string) => {
     try {
-      if (firebaseUser?.emailVerified && groupId.startsWith('grp_fb_')) {
-        await joinHelpGroupAtomicallyInFirestore(
-          groupId,
-          firebaseUser.uid,
-          currentUser?.name || firebaseUser.displayName || 'Voluntário'
-        );
-        setHelpGroups((prev) =>
-          prev.map((g) => (g.id === groupId ? { ...g, membersCount: g.membersCount + 1 } : g))
-        );
-        showToast('Entrou no grupo com sucesso! Partilhe para convidar mais pessoas.');
-      } else {
-        const { group } = await mapaJudaApi.joinHelpGroup(groupId);
-        setHelpGroups((prev) => prev.map((g) => (g.id === group.id ? group : g)));
-        showToast(`Entrou no grupo "${group.name}". Partilhe para convidar mais pessoas!`);
-      }
+      const { group } = await mapaJudaApi.joinHelpGroup(groupId);
+      setHelpGroups((prev) => prev.map((g) => (g.id === group.id ? group : g)));
+      showToast(`Entrou no grupo "${group.name}". Partilhe para convidar mais pessoas!`);
     } catch {
       showToast('Não foi possível entrar no grupo agora.');
     }

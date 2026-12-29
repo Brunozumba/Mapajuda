@@ -11,6 +11,7 @@ import {
   requireStaffPermission,
   writeAuditLog,
 } from './lib/rbac';
+import { enforceActionRateLimit } from './lib/rateLimit';
 import {
   cleanEmail,
   cleanMultilineText,
@@ -141,6 +142,7 @@ export const moderateAccountAdmin = mutation({
   },
   handler: async (ctx, args) => {
     const authCtx = await requireStaffPermission(ctx, 'accounts');
+    await enforceActionRateLimit(ctx, 'admin_op', authCtx.profile._id);
     const target = await ctx.db.get(args.userProfileId);
     if (!target) throw new ConvexError({ code: 'NOT_FOUND', message: 'Conta não encontrada.' });
 
@@ -179,6 +181,60 @@ export const moderateAccountAdmin = mutation({
       entity: 'users_profile',
       entityId: target._id,
       details: `Conta "${target.name}" (${target.email}) atualizada para estado "${args.moderationStatus}".`,
+      outcome: 'success',
+    });
+
+    return { ok: true };
+  },
+});
+
+export const deleteAccountAdmin = mutation({
+  args: {
+    userProfileId: v.id('usersProfile'),
+  },
+  handler: async (ctx, args) => {
+    const authCtx = await requireStaffPermission(ctx, 'accounts');
+    await enforceActionRateLimit(ctx, 'admin_op', authCtx.profile._id);
+
+    const target = await ctx.db.get(args.userProfileId);
+    if (!target) throw new ConvexError({ code: 'NOT_FOUND', message: 'Conta não encontrada.' });
+
+    if (target._id === authCtx.profile._id) {
+      throw new ConvexError({
+        code: 'FORBIDDEN',
+        message: 'Não pode eliminar a sua própria conta.',
+      });
+    }
+    if (target.role === 'super_admin' && !isSuperAdmin(authCtx)) {
+      throw new ConvexError({
+        code: 'FORBIDDEN',
+        message: 'Apenas o Super Administrador pode eliminar outro Super Administrador.',
+      });
+    }
+
+    const [org, staff] = await Promise.all([
+      ctx.db
+        .query('organizations')
+        .withIndex('by_owner_user_id', (q) => q.eq('ownerUserId', target._id))
+        .unique(),
+      ctx.db
+        .query('staffAccess')
+        .withIndex('by_user_profile', (q) => q.eq('userProfileId', target._id))
+        .unique(),
+    ]);
+    if (org) await ctx.db.delete(org._id);
+    if (staff) await ctx.db.delete(staff._id);
+    await ctx.db.delete(target._id);
+
+    await writeAuditLog(ctx, {
+      actorUserId: authCtx.profile._id,
+      actorName: authCtx.profile.name,
+      actorRole: authCtx.staff?.accessLevel || authCtx.profile.role,
+      action: 'ADMIN_DELETE_ACCOUNT',
+      entity: 'users_profile',
+      entityId: args.userProfileId,
+      details: `Conta "${target.name}" (${target.email}) eliminada permanentemente.`,
+      outcome: 'success',
     });
 
     return { ok: true };

@@ -20,61 +20,16 @@ import {
   X,
 } from 'lucide-react';
 import type {
-  AccountModerationStatus,
-  AccountRole,
   AccountUser,
-  AdminBroadcast,
-  AuditLog,
-  Campaign,
-  DistributionPoint,
-  EntityCategoryType,
-  HelpGroup,
   PageTextsConfig,
-  RequestStatus,
-  SiteConfig,
-  SocialCategory,
-  StaffAccessLevel,
-  StaffMember,
   StaffPermission,
-  UrgencyLevel,
   VisitAnalyticsSummary,
 } from '../types';
 import {
-  getFallbackBootstrap,
   mapaJudaApi,
   type AdminOverviewPayload,
 } from '../services/api';
-import { useFirebase } from '../context/FirebaseProvider';
-import {
-  adminAddTransparencyReportInFirestore,
-  adminCreateBroadcastInFirestore,
-  adminCreateFirestoreUser,
-  adminCreateStaffInFirestore,
-  adminDeleteFirestoreDoc,
-  adminFetchAuditLogsFromFirestore,
-  adminFetchBroadcastsFromFirestore,
-  adminFetchDonationsFromFirestore,
-  adminFetchFirestoreUsers,
-  adminFetchStaffFromFirestore,
-  adminLogEventInFirestore,
-  adminSaveSiteSettingsInFirestore,
-  adminUpdateBroadcastInFirestore,
-  adminUpdateCampaignStatusInFirestore,
-  adminUpdateDistributionPointInFirestore,
-  adminUpdateFirestoreUser,
-  adminUpdateHelpGroupInFirestore,
-  adminUpdateHelpRequestInFirestore,
-  adminUpdateStaffInFirestore,
-  createCampaignInFirestore,
-  createDistributionPointInFirestore,
-  createHelpGroupInFirestore,
-  createHelpRequestInFirestore,
-  fetchPublicFirestoreSnapshot,
-} from '../services/firestoreService';
-import {
-  ALL_STAFF_PERMISSIONS,
-  DEFAULT_PAGE_TEXTS,
-} from '../services/pageTextDefaults';
+import { ALL_STAFF_PERMISSIONS } from '../services/pageTextDefaults';
 import {
   AdminAnalyticsView,
   AdminDashboardOverview,
@@ -166,16 +121,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   onBackToSite,
   onDataChanged,
 }) => {
-  const {
-    firebaseUser,
-    isFirebaseAdmin,
-    signInWithGoogle,
-    signOutFirebase,
-  } = useFirebase();
-
-  const isBackendAdmin = Boolean(authToken && authToken !== 'firebase' && currentUser?.role === 'admin');
-  const isFirebaseAdminOnly = Boolean(!isBackendAdmin && isFirebaseAdmin && firebaseUser);
-  const isAdminSession = isBackendAdmin || isFirebaseAdminOnly;
+  const isAdminSession = Boolean(authToken && currentUser?.role === 'admin');
 
   // Allowed modules based on staff RBAC
   const allowedPermissions = useMemo<StaffPermission[]>(() => {
@@ -226,97 +172,26 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
   }, [isAdminSession]);
 
   const loadOverview = useCallback(async () => {
-    if (!isAdminSession) return;
+    if (!isAdminSession || !authToken) return;
     setLoading(true);
     try {
-      if (isBackendAdmin && authToken) {
-        const data = await mapaJudaApi.getAdminOverview(authToken);
-        setOverview({
-          ...data,
-          broadcasts: Array.isArray(data.broadcasts) ? data.broadcasts : [],
-          staffMembers: Array.isArray(data.staffMembers) ? data.staffMembers : [],
-          analytics: data.analytics || createEmptyAnalytics(),
-        });
-      } else if (isFirebaseAdminOnly) {
-        const [fbSnap, fbUsers, fbDonations, fbBroadcasts, fbStaff, fbLogs, baseBoot] =
-          await Promise.all([
-            fetchPublicFirestoreSnapshot(),
-            adminFetchFirestoreUsers().catch(() => []),
-            adminFetchDonationsFromFirestore().catch(() => []),
-            adminFetchBroadcastsFromFirestore().catch(() => []),
-            adminFetchStaffFromFirestore().catch(() => []),
-            adminFetchAuditLogsFromFirestore().catch(() => []),
-            mapaJudaApi.getBootstrap().catch(() => getFallbackBootstrap()),
-          ]);
-
-        const mergeById = <T extends { id: string }>(primary: T[], fallback: T[]) => {
-          const map = new Map<string, T>();
-          for (const item of fallback) map.set(item.id, item);
-          for (const item of primary) map.set(item.id, item);
-          return Array.from(map.values());
-        };
-
-        const mergedSiteConfig: SiteConfig = {
-          ...baseBoot.siteConfig,
-          ...(fbSnap.siteSettingsPatch || {}),
-          pageTexts: {
-            ...DEFAULT_PAGE_TEXTS,
-            ...(baseBoot.siteConfig.pageTexts || {}),
-            ...(fbSnap.siteSettingsPatch?.pageTexts || {}),
-          },
-          platformSupport: {
-            ...baseBoot.siteConfig.platformSupport,
-            ...(fbSnap.siteSettingsPatch?.platformSupport || {}),
-            transparencyReports:
-              fbSnap.transparencyReports.length > 0
-                ? fbSnap.transparencyReports
-                : baseBoot.siteConfig.platformSupport.transparencyReports,
-          },
-        };
-
-        setOverview({
-          metrics: baseBoot.metrics,
-          accounts: fbUsers,
-          helpRequests: mergeById(fbSnap.helpRequests, baseBoot.helpRequests),
-          campaigns: mergeById(fbSnap.campaigns, baseBoot.campaigns),
-          helpGroups: mergeById(fbSnap.helpGroups, baseBoot.helpGroups),
-          distributionPoints: mergeById(fbSnap.distributionPoints, baseBoot.distributionPoints),
-          donations: mergeById(fbDonations, baseBoot.donations),
-          volunteers: mergeById(fbSnap.volunteers, baseBoot.volunteers),
-          surpluses: baseBoot.surpluses,
-          broadcasts: mergeById(fbBroadcasts, baseBoot.broadcasts || []),
-          staffMembers: fbStaff,
-          analytics: createEmptyAnalytics(),
-          auditLogs: fbLogs,
-          siteConfig: mergedSiteConfig,
-        });
-      }
+      const data = await mapaJudaApi.getAdminOverview(authToken);
+      setOverview({
+        ...data,
+        broadcasts: Array.isArray(data.broadcasts) ? data.broadcasts : [],
+        staffMembers: Array.isArray(data.staffMembers) ? data.staffMembers : [],
+        analytics: data.analytics || createEmptyAnalytics(),
+      });
     } catch (err) {
       flash(err instanceof Error ? err.message : 'Erro ao carregar dados da consola.', 'err');
     } finally {
       setLoading(false);
     }
-  }, [isAdminSession, isBackendAdmin, isFirebaseAdminOnly, authToken, flash]);
+  }, [isAdminSession, authToken, flash]);
 
   useEffect(() => {
     void loadOverview();
   }, [loadOverview]);
-
-  const recordFirestoreAudit = useCallback(
-    async (action: string, entity: string, entityId: string, details: string) => {
-      if (!isFirebaseAdminOnly || !firebaseUser) return;
-      await adminLogEventInFirestore({
-        userId: firebaseUser.uid,
-        userName: firebaseUser.displayName || firebaseUser.email || 'Gestor',
-        userRole: 'admin',
-        action,
-        entity,
-        entityId,
-        details,
-      });
-    },
-    [isFirebaseAdminOnly, firebaseUser]
-  );
 
   // --- Auth Handlers ---
   const handlePassphraseSubmit = async (e: React.FormEvent) => {
@@ -361,22 +236,7 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
     }
   };
 
-  const handleGoogleAdminSignIn = async () => {
-    setAuthError('');
-    setAuthLoading(true);
-    try {
-      await signInWithGoogle();
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Erro ao autenticar com Google.');
-    } finally {
-      setAuthLoading(false);
-    }
-  };
-
   const handleSignOutAll = async () => {
-    if (firebaseUser) {
-      await signOutFirebase().catch(() => {});
-    }
     onLogout();
   };
 
@@ -417,39 +277,6 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
-          </div>
-
-          <button
-            type="button"
-            disabled={authLoading}
-            onClick={handleGoogleAdminSignIn}
-            className="w-full py-2.5 px-4 border border-slate-300 hover:bg-slate-50 rounded-lg text-sm font-semibold text-slate-800 flex items-center justify-center gap-2 transition-colors"
-          >
-            <svg className="w-4 h-4" viewBox="0 0 24 24">
-              <path
-                fill="#4285F4"
-                d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17z"
-              />
-              <path
-                fill="#34A853"
-                d="M12 24c3.3 0 6.08-1.09 8.11-2.96l-3.88-3.05c-1.1.74-2.51 1.18-4.23 1.18-3.26 0-6.02-2.2-7-5.16H1.01v3.14C3.05 21.2 7.24 24 12 24z"
-              />
-              <path
-                fill="#FBBC05"
-                d="M5 14.01c-.25-.74-.39-1.54-.39-2.36 0-.82.14-1.62.39-2.36V6.15H1.01C.37 7.43 0 8.87 0 10.35s.37 2.92 1.01 4.2l3.99-3.14z"
-              />
-              <path
-                fill="#EA4335"
-                d="M12 4.75c1.79 0 3.41.62 4.68 1.82l3.51-3.51C18.07 1.19 15.3 0 12 0 7.24 0 3.05 2.8 1.01 6.86l3.99 3.14c.98-2.96 3.74-5.25 7-5.25z"
-              />
-            </svg>
-            Continuar com Conta Google Autorizada
-          </button>
-
-          <div className="relative flex items-center py-1">
-            <div className="flex-grow border-t border-slate-200" />
-            <span className="mx-3 text-[11px] font-medium text-slate-400 uppercase">ou acesso direto</span>
-            <div className="flex-grow border-t border-slate-200" />
           </div>
 
           <div className="grid grid-cols-2 gap-1.5 bg-slate-100 p-1 rounded-lg text-xs font-semibold">
@@ -572,10 +399,8 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
     }
   }
 
-  const activeUserLabel =
-    currentUser?.name || firebaseUser?.displayName || firebaseUser?.email || 'Gestor MapaJuda';
-  const activeRoleLabel =
-    currentUser?.staffAccessLevel || (isFirebaseAdminOnly ? 'Firebase + Firestore' : 'Super Admin');
+  const activeUserLabel = currentUser?.name || currentUser?.email || 'Gestor MapaJuda';
+  const activeRoleLabel = currentUser?.staffAccessLevel || 'Super Admin';
 
   return (
     <div className="min-h-screen bg-slate-50 flex">
@@ -745,120 +570,51 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                 />
               )}
 
-              {section === 'requests' && (
+              {section === 'requests' && authToken && (
                 <AdminRequestsCrud
                   requests={overview.helpRequests}
                   busy={busy}
                   onCreate={async (payload) =>
                     runAction(async () => {
-                      if (isBackendAdmin && authToken) {
-                        await mapaJudaApi.adminCreateRequest(payload, authToken);
-                      } else if (isFirebaseAdminOnly && firebaseUser) {
-                        const created = await createHelpRequestInFirestore(
-                          { ...payload, isAnonymous: false },
-                          firebaseUser.uid
-                        );
-                        await recordFirestoreAudit(
-                          'ADMIN_CREATE_REQUEST',
-                          'help_request',
-                          created.id,
-                          `Registo "${created.safeDisplayName}" criado.`
-                        );
-                      }
+                      await mapaJudaApi.adminCreateRequest(payload, authToken);
                     }, 'Novo pedido/alerta guardado na base de dados.')
                   }
                   onUpdate={async (id, patch) =>
                     runAction(async () => {
-                      if (isBackendAdmin && authToken) {
-                        await mapaJudaApi.adminUpdateRequest(id, patch, authToken);
-                      } else if (isFirebaseAdminOnly) {
-                        await adminUpdateHelpRequestInFirestore(id, patch);
-                        await recordFirestoreAudit(
-                          'ADMIN_EDIT_REQUEST',
-                          'help_request',
-                          id,
-                          `Registo ${id} atualizado.`
-                        );
-                      }
+                      await mapaJudaApi.adminUpdateRequest(id, patch, authToken);
                     }, 'Registo atualizado com sucesso.')
                   }
                   onDelete={async (id) =>
                     runAction(async () => {
-                      if (isBackendAdmin && authToken) {
-                        await mapaJudaApi.adminDeleteRequest(id, authToken);
-                      } else if (isFirebaseAdminOnly) {
-                        await adminDeleteFirestoreDoc('help_requests', id);
-                        await recordFirestoreAudit(
-                          'ADMIN_DELETE_REQUEST',
-                          'help_request',
-                          id,
-                          `Registo ${id} eliminado.`
-                        );
-                      }
+                      await mapaJudaApi.adminDeleteRequest(id, authToken);
                     }, 'Registo eliminado permanentemente.')
                   }
                 />
               )}
 
-              {section === 'accounts' && (
+              {section === 'accounts' && authToken && (
                 <AdminAccountsModeration
                   accounts={overview.accounts}
                   busy={busy}
                   onCreate={async (payload) =>
                     runAction(async () => {
-                      if (isBackendAdmin && authToken) {
-                        await mapaJudaApi.adminCreateAccount(payload, authToken);
-                      } else if (isFirebaseAdminOnly) {
-                        const acc = await adminCreateFirestoreUser(payload);
-                        await recordFirestoreAudit(
-                          'ADMIN_CREATE_ACCOUNT',
-                          'account',
-                          acc.id,
-                          `Conta "${acc.organizationName || acc.name}" criada.`
-                        );
-                      }
+                      await mapaJudaApi.adminCreateAccount(payload, authToken);
                     }, 'Nova conta criada na base de dados.')
                   }
                   onUpdate={async (id, patch) =>
                     runAction(async () => {
-                      if (isBackendAdmin && authToken) {
-                        await mapaJudaApi.adminUpdateAccount(id, patch, authToken);
-                      } else if (isFirebaseAdminOnly) {
-                        await adminUpdateFirestoreUser(id, patch);
-                        await recordFirestoreAudit(
-                          patch.moderationStatus === 'banned'
-                            ? 'ADMIN_BAN_ACCOUNT'
-                            : patch.moderationStatus === 'blocked'
-                            ? 'ADMIN_BLOCK_ACCOUNT'
-                            : patch.moderationStatus === 'suspended'
-                            ? 'ADMIN_SUSPEND_ACCOUNT'
-                            : 'ADMIN_UPDATE_ACCOUNT',
-                          'account',
-                          id,
-                          `Estado da conta ${id} atualizado (${patch.moderationStatus || 'verificada'}).`
-                        );
-                      }
+                      await mapaJudaApi.adminUpdateAccount(id, patch, authToken);
                     }, 'Conta atualizada com sucesso.')
                   }
                   onDelete={async (id) =>
                     runAction(async () => {
-                      if (isBackendAdmin && authToken) {
-                        await mapaJudaApi.adminDeleteAccount(id, authToken);
-                      } else if (isFirebaseAdminOnly) {
-                        await adminDeleteFirestoreDoc('users', id);
-                        await recordFirestoreAudit(
-                          'ADMIN_DELETE_ACCOUNT',
-                          'account',
-                          id,
-                          `Conta ${id} eliminada.`
-                        );
-                      }
+                      await mapaJudaApi.adminDeleteAccount(id, authToken);
                     }, 'Conta eliminada da base de dados.')
                   }
                 />
               )}
 
-              {section === 'campaigns' && (
+              {section === 'campaigns' && authToken && (
                 <AdminCampaignsPointsCrud
                   campaigns={overview.campaigns}
                   groups={overview.helpGroups}
@@ -866,279 +622,103 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
                   busy={busy}
                   onCreateCampaign={async (payload) =>
                     runAction(async () => {
-                      if (isBackendAdmin && authToken) {
-                        await mapaJudaApi.adminCreateCampaign(payload, authToken);
-                      } else if (isFirebaseAdminOnly && firebaseUser) {
-                        const created = await createCampaignInFirestore(
-                          {
-                            category: (payload.category || 'alimentacao') as SocialCategory,
-                            title: payload.title || 'Campanha Solidária',
-                            description: payload.description || 'Campanha oficial.',
-                            organizationName: payload.organizationName || 'Rede MapaJuda',
-                            financialGoal: payload.financialGoal || 500000,
-                            foodGoalUnits: payload.foodGoalUnits || 100,
-                            foodUnitLabel: payload.foodUnitLabel || 'cestas',
-                            province: payload.province || 'Luanda',
-                            municipality: payload.municipality || 'Luanda',
-                            expectedBeneficiaries: payload.expectedBeneficiaries || 100,
-                          },
-                          firebaseUser.uid
-                        );
-                        await recordFirestoreAudit(
-                          'ADMIN_CREATE_CAMPAIGN',
-                          'campaign',
-                          created.id,
-                          `Campanha "${created.title}" criada.`
-                        );
-                      }
+                      await mapaJudaApi.adminCreateCampaign(payload, authToken);
                     }, 'Campanha criada com sucesso.')
                   }
                   onUpdateCampaign={async (id, patch) =>
                     runAction(async () => {
-                      if (isBackendAdmin && authToken) {
-                        await mapaJudaApi.adminUpdateCampaign(id, patch, authToken);
-                      } else if (isFirebaseAdminOnly) {
-                        await adminUpdateCampaignStatusInFirestore(id, patch);
-                        await recordFirestoreAudit(
-                          'ADMIN_EDIT_CAMPAIGN',
-                          'campaign',
-                          id,
-                          `Campanha ${id} atualizada.`
-                        );
-                      }
+                      await mapaJudaApi.adminUpdateCampaign(id, patch, authToken);
                     }, 'Campanha atualizada.')
                   }
                   onDeleteCampaign={async (id) =>
                     runAction(async () => {
-                      if (isBackendAdmin && authToken) {
-                        await mapaJudaApi.adminDeleteCampaign(id, authToken);
-                      } else if (isFirebaseAdminOnly) {
-                        await adminDeleteFirestoreDoc('campaigns', id);
-                        await recordFirestoreAudit(
-                          'ADMIN_DELETE_CAMPAIGN',
-                          'campaign',
-                          id,
-                          `Campanha ${id} eliminada.`
-                        );
-                      }
+                      await mapaJudaApi.adminDeleteCampaign(id, authToken);
                     }, 'Campanha eliminada.')
                   }
                   onCreateGroup={async (payload) =>
                     runAction(async () => {
-                      if (isBackendAdmin && authToken) {
-                        await mapaJudaApi.adminCreateGroup(payload, authToken);
-                      } else if (isFirebaseAdminOnly && firebaseUser) {
-                        const created = await createHelpGroupInFirestore(
-                          {
-                            category: (payload.category || 'alimentacao') as SocialCategory,
-                            name: payload.name || 'Grupo Solidário',
-                            description: payload.description || 'Grupo comunitário.',
-                            organizerName: payload.organizerName || 'Gestão MapaJuda',
-                            organizerRole: 'admin',
-                            province: payload.province || 'Luanda',
-                            municipality: payload.municipality || 'Luanda',
-                            meetingPoint: payload.meetingPoint || 'Centro Comunitário',
-                            itemsCollecting: payload.itemsCollecting || ['Alimentos'],
-                          },
-                          firebaseUser.uid
-                        );
-                        await recordFirestoreAudit(
-                          'ADMIN_CREATE_GROUP',
-                          'help_group',
-                          created.id,
-                          `Grupo "${created.name}" criado.`
-                        );
-                      }
+                      await mapaJudaApi.adminCreateGroup(payload, authToken);
                     }, 'Grupo comunitário criado.')
                   }
                   onUpdateGroup={async (id, patch) =>
                     runAction(async () => {
-                      if (isBackendAdmin && authToken) {
-                        await mapaJudaApi.adminUpdateGroup(id, patch, authToken);
-                      } else if (isFirebaseAdminOnly) {
-                        await adminUpdateHelpGroupInFirestore(id, patch);
-                      }
+                      await mapaJudaApi.adminUpdateGroup(id, patch, authToken);
                     }, 'Grupo atualizado.')
                   }
                   onDeleteGroup={async (id) =>
                     runAction(async () => {
-                      if (isBackendAdmin && authToken) {
-                        await mapaJudaApi.adminDeleteGroup(id, authToken);
-                      } else if (isFirebaseAdminOnly) {
-                        await adminDeleteFirestoreDoc('help_groups', id);
-                      }
+                      await mapaJudaApi.adminDeleteGroup(id, authToken);
                     }, 'Grupo eliminado.')
                   }
                   onCreatePoint={async (payload) =>
                     runAction(async () => {
-                      if (isBackendAdmin && authToken) {
-                        await mapaJudaApi.adminCreateSupportPoint(payload, authToken);
-                      } else if (isFirebaseAdminOnly && firebaseUser) {
-                        const created = await createDistributionPointInFirestore(
-                          payload,
-                          firebaseUser.uid
-                        );
-                        await recordFirestoreAudit(
-                          'ADMIN_CREATE_POINT',
-                          'distribution_point',
-                          created.id,
-                          `Ponto "${created.name}" criado.`
-                        );
-                      }
+                      await mapaJudaApi.adminCreateSupportPoint(payload, authToken);
                     }, 'Ponto de apoio criado.')
                   }
                   onUpdatePoint={async (id, patch) =>
                     runAction(async () => {
-                      if (isBackendAdmin && authToken) {
-                        await mapaJudaApi.adminUpdateSupportPoint(id, patch, authToken);
-                      } else if (isFirebaseAdminOnly) {
-                        await adminUpdateDistributionPointInFirestore(id, patch);
-                      }
+                      await mapaJudaApi.adminUpdateSupportPoint(id, patch, authToken);
                     }, 'Ponto de apoio atualizado.')
                   }
                   onDeletePoint={async (id) =>
                     runAction(async () => {
-                      if (isBackendAdmin && authToken) {
-                        await mapaJudaApi.adminDeleteSupportPoint(id, authToken);
-                      } else if (isFirebaseAdminOnly) {
-                        await adminDeleteFirestoreDoc('distribution_points', id);
-                      }
+                      await mapaJudaApi.adminDeleteSupportPoint(id, authToken);
                     }, 'Ponto de apoio eliminado.')
                   }
                 />
               )}
 
-              {section === 'broadcasts' && (
+              {section === 'broadcasts' && authToken && (
                 <AdminBroadcastsManager
                   broadcasts={overview.broadcasts}
                   busy={busy}
                   onCreate={async (payload) =>
                     runAction(async () => {
-                      if (isBackendAdmin && authToken) {
-                        await mapaJudaApi.adminCreateBroadcast(payload, authToken);
-                      } else if (isFirebaseAdminOnly) {
-                        const bc = await adminCreateBroadcastInFirestore({
-                          ...payload,
-                          createdBy: activeUserLabel,
-                        });
-                        await recordFirestoreAudit(
-                          'ADMIN_CREATE_BROADCAST',
-                          'broadcast',
-                          bc.id,
-                          `Comunicação (${bc.type}) "${bc.title}" publicada.`
-                        );
-                      }
+                      await mapaJudaApi.adminCreateBroadcast(payload, authToken);
                     }, 'Comunicação publicada com sucesso.')
                   }
                   onUpdate={async (id, patch) =>
                     runAction(async () => {
-                      if (isBackendAdmin && authToken) {
-                        await mapaJudaApi.adminUpdateBroadcast(id, patch, authToken);
-                      } else if (isFirebaseAdminOnly) {
-                        await adminUpdateBroadcastInFirestore(id, patch);
-                        await recordFirestoreAudit(
-                          'ADMIN_UPDATE_BROADCAST',
-                          'broadcast',
-                          id,
-                          `Comunicação ${id} atualizada.`
-                        );
-                      }
+                      await mapaJudaApi.adminUpdateBroadcast(id, patch, authToken);
                     }, 'Comunicação atualizada.')
                   }
                   onDelete={async (id) =>
                     runAction(async () => {
-                      if (isBackendAdmin && authToken) {
-                        await mapaJudaApi.adminDeleteBroadcast(id, authToken);
-                      } else if (isFirebaseAdminOnly) {
-                        await adminDeleteFirestoreDoc('admin_broadcasts', id);
-                        await recordFirestoreAudit(
-                          'ADMIN_DELETE_BROADCAST',
-                          'broadcast',
-                          id,
-                          `Comunicação ${id} eliminada.`
-                        );
-                      }
+                      await mapaJudaApi.adminDeleteBroadcast(id, authToken);
                     }, 'Comunicação eliminada.')
                   }
                 />
               )}
 
-              {section === 'cms' && (
+              {section === 'cms' && authToken && (
                 <AdminPageTextsCms
                   siteConfig={overview.siteConfig}
                   busy={busy}
                   onSavePageTexts={async (pageTexts: PageTextsConfig) =>
                     runAction(async () => {
-                      const nextConfig: SiteConfig = {
-                        ...overview.siteConfig,
-                        pageTexts,
-                      };
-                      if (isBackendAdmin && authToken) {
-                        await mapaJudaApi.adminUpdateSettings({ pageTexts }, authToken);
-                      } else if (isFirebaseAdminOnly) {
-                        await adminSaveSiteSettingsInFirestore(nextConfig);
-                        await recordFirestoreAudit(
-                          'ADMIN_UPDATE_PAGE_TEXTS',
-                          'site_config',
-                          'main',
-                          'Textos das páginas (CMS) atualizados.'
-                        );
-                      }
+                      await mapaJudaApi.adminUpdateSettings({ pageTexts }, authToken);
                     }, 'Textos das páginas guardados e publicados no site.')
                   }
                 />
               )}
 
-              {section === 'staff' && (
+              {section === 'staff' && authToken && (
                 <AdminStaffRbacManager
                   staffMembers={overview.staffMembers}
                   busy={busy}
                   onCreate={async (payload) =>
                     runAction(async () => {
-                      if (isBackendAdmin && authToken) {
-                        await mapaJudaApi.adminCreateStaff(payload, authToken);
-                      } else if (isFirebaseAdminOnly) {
-                        const created = await adminCreateStaffInFirestore({
-                          ...payload,
-                          addedBy: activeUserLabel,
-                        });
-                        await recordFirestoreAudit(
-                          'ADMIN_CREATE_STAFF',
-                          'staff',
-                          created.id,
-                          `Funcionário "${created.name}" (${created.accessLevel}) adicionado.`
-                        );
-                      }
+                      await mapaJudaApi.adminCreateStaff(payload, authToken);
                     }, 'Funcionário adicionado com permissões configuradas.')
                   }
                   onUpdate={async (id, patch) =>
                     runAction(async () => {
-                      if (isBackendAdmin && authToken) {
-                        await mapaJudaApi.adminUpdateStaff(id, patch, authToken);
-                      } else if (isFirebaseAdminOnly) {
-                        await adminUpdateStaffInFirestore(id, patch);
-                        await recordFirestoreAudit(
-                          'ADMIN_UPDATE_STAFF',
-                          'staff',
-                          id,
-                          `Permissões do funcionário ${id} atualizadas.`
-                        );
-                      }
+                      await mapaJudaApi.adminUpdateStaff(id, patch, authToken);
                     }, 'Permissões do funcionário atualizadas.')
                   }
                   onDelete={async (id) =>
                     runAction(async () => {
-                      if (isBackendAdmin && authToken) {
-                        await mapaJudaApi.adminDeleteStaff(id, authToken);
-                      } else if (isFirebaseAdminOnly) {
-                        await adminDeleteFirestoreDoc('staff_members', id);
-                        await recordFirestoreAudit(
-                          'ADMIN_DELETE_STAFF',
-                          'staff',
-                          id,
-                          `Funcionário ${id} removido.`
-                        );
-                      }
+                      await mapaJudaApi.adminDeleteStaff(id, authToken);
                     }, 'Funcionário removido da equipa.')
                   }
                 />
@@ -1150,38 +730,18 @@ export const AdminPanelView: React.FC<AdminPanelViewProps> = ({
 
               {section === 'logs' && <AdminLogsView auditLogs={overview.auditLogs} />}
 
-              {section === 'settings' && (
+              {section === 'settings' && authToken && (
                 <AdminSettingsAndLegal
                   siteConfig={overview.siteConfig}
                   busy={busy}
                   onSaveConfig={async (nextCfg) =>
                     runAction(async () => {
-                      if (isBackendAdmin && authToken) {
-                        await mapaJudaApi.adminUpdateSettings(nextCfg, authToken);
-                      } else if (isFirebaseAdminOnly) {
-                        await adminSaveSiteSettingsInFirestore(nextCfg);
-                        await recordFirestoreAudit(
-                          'ADMIN_UPDATE_SETTINGS',
-                          'site_config',
-                          'main',
-                          'Definições globais, apoio ao servidor e textos legais atualizados.'
-                        );
-                      }
+                      await mapaJudaApi.adminUpdateSettings(nextCfg, authToken);
                     }, 'Definições e textos legais guardados com sucesso.')
                   }
                   onAddTransparencyReport={async (report) =>
                     runAction(async () => {
-                      if (isBackendAdmin && authToken) {
-                        await mapaJudaApi.adminAddTransparencyReport(report, authToken);
-                      } else if (isFirebaseAdminOnly) {
-                        await adminAddTransparencyReportInFirestore(report);
-                        await recordFirestoreAudit(
-                          'ADMIN_ADD_TRANSPARENCY',
-                          'transparency_report',
-                          report.monthLabel,
-                          `Relatório de transparência "${report.monthLabel}" publicado.`
-                        );
-                      }
+                      await mapaJudaApi.adminAddTransparencyReport(report, authToken);
                     }, 'Relatório mensal de transparência publicado.')
                   }
                 />
