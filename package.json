@@ -12,11 +12,16 @@
     "lint": "tsc --noEmit"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1198.0",
+    "@aws-sdk/s3-request-presigner": "^3.1198.0",
+    "@convex-dev/better-auth": "^0.13.1",
     "@firebase/eslint-plugin-security-rules": "^0.0.2",
     "@google/genai": "^2.4.0",
     "@tailwindcss/vite": "^4.1.14",
     "@types/leaflet": "^1.9.22",
     "@vitejs/plugin-react": "^5.0.4",
+    "better-auth": "^1.7.25",
+    "convex": "^1.52.0",
     "dotenv": "^17.2.3",
     "eslint": "^10.17.0",
     "express": "^5.3.0",
