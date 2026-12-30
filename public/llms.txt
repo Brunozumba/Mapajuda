@@ -1,0 +1,34 @@
+# MapaJuda Angola
+
+> Plataforma cívica gratuita de ajuda social e solidariedade comunitária em todas as 18 províncias de Angola. Conecta famílias em situação de vulnerabilidade, voluntários, ONG, associações comunitárias, empresas (RSE) e instituições públicas.
+
+## O que é o MapaJuda
+O MapaJuda é uma plataforma aberta de coordenação de ajuda social em Angola. Cidadãos podem pedir apoio de forma gratuita e anónima (sem necessidade de criar conta), localizar pontos de apoio comunitário (cozinhas comunitárias, chafarizes, postos de saúde, abrigos), contribuir para campanhas solidárias e inscrever-se em missões de voluntariado.
+
+## Áreas de Ajuda Social Cobertas
+- Alimentação e cestas básicas
+- Água potável e saneamento
+- Energia e apoio doméstico essencial
+- Saúde, medicamentos e clínicas móveis
+- Habitação e abrigo de emergência
+- Educação e kits escolares
+- Emprego, formação e inclusão produtiva
+- Apoio a grupos vulneráveis (crianças, idosos, pessoas com deficiência)
+
+## Privacidade e Protecção de Dados (Lei n.º 22/11 de Angola)
+- Pedidos de ajuda de cidadãos não exigem criação de conta.
+- A localização publicada no mapa é sempre aproximada (~600 metros) para proteger a identidade e o domicílio das famílias.
+- Contactos telefónicos são mascarados/protegidos e a confirmação de resolução utiliza PIN anónimo.
+- Apenas organizações parceiras (ONG, associações, cooperativas, empresas e instituições públicas) utilizam conta autenticada (Better Auth) com validação administrativa.
+
+## Páginas Públicas Principais
+- `/` — Mapa interativo nacional de ajuda social e pedidos ativos em Angola
+- `/pontos` — Diretório georreferenciado de pontos de apoio comunitário
+- `/campanhas` — Campanhas solidárias e grupos locais de recolha de donativos
+- `/voluntarios` — Registo de voluntários e missões comunitárias
+- `/impacto` — Indicadores de impacto social e alinhamento com os ODS da ONU
+- `/privacidade` — Política de Privacidade e Anonimato (Lei n.º 22/11)
+- `/termos-de-uso` — Termos de Uso da plataforma
+
+## Cobertura Territorial
+Todas as 18 províncias de Angola: Luanda, Benguela, Huambo, Huíla, Cabinda, Cuanza Norte, Cuanza Sul, Bié, Malanje, Uíge, Zaire, Lunda Norte, Lunda Sul, Moxico, Cuando Cubango, Cunene, Namibe e Bengo.

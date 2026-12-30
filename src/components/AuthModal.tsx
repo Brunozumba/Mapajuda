@@ -15,12 +15,14 @@ import {
 } from 'lucide-react';
 import type { AccountRole, AccountUser, EntityCategoryType, SocialCategory } from '../types';
 import { mapaJudaApi } from '../services/api';
+import { authClient, setBetterAuthToken } from '../lib/authClient';
 import { REGIONS_ANGOLA, getMunicipalitiesForProvince } from '../services/territory';
 import { SOCIAL_CATEGORIES } from '../services/categories';
 
 interface AuthModalProps {
   isOpen: boolean;
   initialMode?: 'login' | 'register';
+  googleAuthEnabled?: boolean;
   onClose: () => void;
   onAuthenticated: (token: string, user: AccountUser) => void;
   onOpenLegalDoc?: (doc: 'privacy' | 'terms') => void;
@@ -96,6 +98,7 @@ const ENTITY_TYPE_OPTIONS: {
 export const AuthModal: React.FC<AuthModalProps> = ({
   isOpen,
   initialMode = 'register',
+  googleAuthEnabled = false,
   onClose,
   onAuthenticated,
   onOpenLegalDoc,
@@ -151,6 +154,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     try {
       if (mode === 'login') {
         const res = await mapaJudaApi.loginAccount(email, password);
+        setBetterAuthToken(res.token);
         onAuthenticated(res.token, res.user);
         onClose();
       } else {
@@ -169,6 +173,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           province,
           municipality,
         });
+        setBetterAuthToken(res.token);
         onAuthenticated(res.token, res.user);
         onClose();
       }
@@ -507,10 +512,39 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             </div>
           )}
 
+          {googleAuthEnabled && (
+            <div className="pt-1">
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={async () => {
+                  setError(null);
+                  setIsSubmitting(true);
+                  try {
+                    await authClient.signIn.social({
+                      provider: 'google',
+                      callbackURL: window.location.origin,
+                    });
+                  } catch (err) {
+                    setError(
+                      err instanceof Error
+                        ? err.message
+                        : 'Não foi possível iniciar sessão com Google.'
+                    );
+                    setIsSubmitting(false);
+                  }
+                }}
+                className="w-full py-2.5 px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-sm font-semibold text-slate-800 flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <span>Continuar com Google</span>
+              </button>
+            </div>
+          )}
+
           <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
             <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-500">
               <CheckCircle2 className="w-3.5 h-3.5 text-blue-700 shrink-0" />
-              Senha encriptada · Lei n.º 22/11 (Angola)
+              Better Auth · Sessão encriptada · Lei n.º 22/11 (Angola)
             </span>
             <button
               type="submit"

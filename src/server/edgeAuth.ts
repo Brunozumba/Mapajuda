@@ -3,8 +3,13 @@ import type { AccountRole } from '../types';
 export interface RuntimeEnv {
   NEON_DATABASE_URL?: string;
   DATABASE_URL?: string;
+  BETTER_AUTH_SECRET?: string;
+  BETTER_AUTH_URL?: string;
+  VERCEL_URL?: string;
   SESSION_SECRET?: string;
   ADMIN_PASSCODE?: string;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
   MAPBOX_ACCESS_TOKEN?: string;
   VITE_MAPBOX_ACCESS_TOKEN?: string;
   ALLOWED_ORIGIN?: string;
@@ -78,7 +83,7 @@ export function generateTrackingPin(): string {
 }
 
 export function getSessionSecret(env: RuntimeEnv): string {
-  const configured = env.SESSION_SECRET?.trim();
+  const configured = (env.BETTER_AUTH_SECRET || env.SESSION_SECRET || '').trim();
   if (configured && configured.length >= 16) return configured;
   if (!ephemeralFallbackSecret) {
     const bytes = new Uint8Array(32);
@@ -246,8 +251,9 @@ export function resolveCorsHeaders(request: Request, env: RuntimeEnv): Record<st
   const origin = request.headers.get('origin')?.trim();
   const baseHeaders: Record<string, string> = {
     Vary: 'Origin',
-    'Access-Control-Allow-Methods': 'GET, POST, PATCH, DELETE, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Requested-With',
+    'Access-Control-Expose-Headers': 'set-auth-token',
   };
 
   if (!origin) return baseHeaders;

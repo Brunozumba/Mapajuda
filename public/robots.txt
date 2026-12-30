@@ -1,0 +1,36 @@
+# MapaJuda Angola — Política de Indexação (Search Engines & AI Search Crawlers)
+# Permite indexação de todas as páginas públicas de ajuda social.
+# Bloqueia rotas privadas, APIs e painéis administrativos/institucionais.
+
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /painel-organizacao
+Disallow: /api/
+
+# Crawlers de pesquisa baseados em IA (pesquisa e citação factual)
+User-agent: OAI-SearchBot
+Allow: /
+Disallow: /admin
+Disallow: /painel-organizacao
+Disallow: /api/
+
+User-agent: PerplexityBot
+Allow: /
+Disallow: /admin
+Disallow: /painel-organizacao
+Disallow: /api/
+
+User-agent: Claude-SearchBot
+Allow: /
+Disallow: /admin
+Disallow: /painel-organizacao
+Disallow: /api/
+
+# Separação de recolha para treino de modelos sem afectar pesquisa
+User-agent: GPTBot
+Disallow: /admin
+Disallow: /painel-organizacao
+Disallow: /api/
+
+Sitemap: /sitemap.xml

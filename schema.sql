@@ -1,38 +1,114 @@
 -- ==============================================================================
--- MAPAJUDA ANGOLA — NEON POSTGRESQL PRODUCTION SCHEMA
--- Plataforma Aberta para Todos os Problemas Sociais de Angola
--- Compatível diretamente com Neon (neon.tech) sem dependências do Supabase
+-- MAPAJUDA ANGOLA — NEON POSTGRESQL + BETTER AUTH PRODUCTION SCHEMA
+-- Plataforma Aberta de Ajuda Social e Solidariedade Comunitária em Angola
+-- Compatível diretamente com Neon PostgreSQL (neon.tech) + Vercel Serverless
+-- Idempotente: pode ser executado várias vezes sem erros no Neon SQL Editor.
 -- ==============================================================================
 
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
--- 1. ENUMS DE DOMÍNIO SOCIAL
-CREATE TYPE social_category_enum AS ENUM (
-  'alimentacao',
-  'agua',
-  'energia',
-  'saude',
-  'habitacao',
-  'educacao',
-  'emprego',
-  'vulneraveis',
-  'seguranca'
+-- ==============================================================================
+-- 1. BETTER AUTH — TABELAS DE AUTENTICAÇÃO E SESSÕES
+-- ==============================================================================
+CREATE TABLE IF NOT EXISTS "user" (
+  "id" TEXT PRIMARY KEY,
+  "name" TEXT NOT NULL,
+  "email" TEXT NOT NULL UNIQUE,
+  "emailVerified" BOOLEAN NOT NULL DEFAULT FALSE,
+  "image" TEXT,
+  "createdAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "updatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE TYPE urgency_level_enum AS ENUM ('low', 'normal', 'high', 'urgent');
-
-CREATE TYPE request_status_enum AS ENUM (
-  'pending_review',
-  'approved',
-  'matched',
-  'in_progress',
-  'fulfilled',
-  'cancelled',
-  'expired',
-  'rejected'
+CREATE TABLE IF NOT EXISTS "session" (
+  "id" TEXT PRIMARY KEY,
+  "expiresAt" TIMESTAMPTZ NOT NULL,
+  "token" TEXT NOT NULL UNIQUE,
+  "createdAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "updatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "ipAddress" TEXT,
+  "userAgent" TEXT,
+  "userId" TEXT NOT NULL REFERENCES "user"("id") ON DELETE CASCADE
 );
 
--- 2. ORGANIZAÇÕES E ENTIDADES PARCEIRAS
+CREATE TABLE IF NOT EXISTS "account" (
+  "id" TEXT PRIMARY KEY,
+  "accountId" TEXT NOT NULL,
+  "providerId" TEXT NOT NULL,
+  "userId" TEXT NOT NULL REFERENCES "user"("id") ON DELETE CASCADE,
+  "accessToken" TEXT,
+  "refreshToken" TEXT,
+  "idToken" TEXT,
+  "accessTokenExpiresAt" TIMESTAMPTZ,
+  "refreshTokenExpiresAt" TIMESTAMPTZ,
+  "scope" TEXT,
+  "password" TEXT,
+  "createdAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "updatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS "verification" (
+  "id" TEXT PRIMARY KEY,
+  "identifier" TEXT NOT NULL,
+  "value" TEXT NOT NULL,
+  "expiresAt" TIMESTAMPTZ NOT NULL,
+  "createdAt" TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  "updatedAt" TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS "idx_ba_session_user_id" ON "session"("userId");
+CREATE INDEX IF NOT EXISTS "idx_ba_session_token" ON "session"("token");
+CREATE INDEX IF NOT EXISTS "idx_ba_account_user_id" ON "account"("userId");
+CREATE INDEX IF NOT EXISTS "idx_ba_verification_identifier" ON "verification"("identifier");
+
+-- ==============================================================================
+-- 2. ESTADO OPERACIONAL DA API SERVERLESS (NEON HTTP)
+-- ==============================================================================
+CREATE TABLE IF NOT EXISTS mapajuda_app_state (
+  id TEXT PRIMARY KEY,
+  state JSONB NOT NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- ==============================================================================
+-- 3. ENUMS DE DOMÍNIO SOCIAL (APENAS AJUDA SOCIAL)
+-- ==============================================================================
+DO $$ BEGIN
+  CREATE TYPE social_category_enum AS ENUM (
+    'alimentacao',
+    'agua',
+    'energia',
+    'saude',
+    'habitacao',
+    'educacao',
+    'emprego',
+    'vulneraveis'
+  );
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  CREATE TYPE urgency_level_enum AS ENUM ('low', 'normal', 'high', 'urgent');
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+DO $$ BEGIN
+  CREATE TYPE request_status_enum AS ENUM (
+    'pending_review',
+    'approved',
+    'matched',
+    'in_progress',
+    'fulfilled',
+    'cancelled',
+    'expired',
+    'rejected'
+  );
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+-- ==============================================================================
+-- 4. TABELAS RELACIONAIS DE DOMÍNIO SOCIAL
+-- ==============================================================================
 CREATE TABLE IF NOT EXISTS organizations (
   id TEXT PRIMARY KEY,
   name VARCHAR(255) NOT NULL,
@@ -51,8 +127,6 @@ CREATE TABLE IF NOT EXISTS organizations (
   created_at TIMESTAMPTZ DEFAULT now()
 );
 
--- 3. PEDIDOS DE AJUDA SOCIAL (PRIVACY BY DESIGN)
--- Guarda apenas coordenadas aproximadas (~500m) para visualização pública no Mapbox
 CREATE TABLE IF NOT EXISTS help_requests (
   id TEXT PRIMARY KEY,
   category social_category_enum NOT NULL DEFAULT 'alimentacao',
@@ -76,7 +150,6 @@ CREATE TABLE IF NOT EXISTS help_requests (
   updated_at TIMESTAMPTZ DEFAULT now()
 );
 
--- 4. PONTOS DE APOIO COMUNITÁRIO (COZINHAS, CHAFARIZES, POSTOS DE SAÚDE, BALCÕES)
 CREATE TABLE IF NOT EXISTS support_points (
   id TEXT PRIMARY KEY,
   category social_category_enum NOT NULL DEFAULT 'alimentacao',
@@ -98,7 +171,6 @@ CREATE TABLE IF NOT EXISTS support_points (
   created_at TIMESTAMPTZ DEFAULT now()
 );
 
--- 5. DOAÇÕES DE BENS E EXCEDENTES
 CREATE TABLE IF NOT EXISTS community_surplus (
   id TEXT PRIMARY KEY,
   category social_category_enum NOT NULL DEFAULT 'alimentacao',
@@ -118,7 +190,6 @@ CREATE TABLE IF NOT EXISTS community_surplus (
   created_at TIMESTAMPTZ DEFAULT now()
 );
 
--- 6. CAMPANHAS E DOAÇÕES FINANCEIRAS
 CREATE TABLE IF NOT EXISTS campaigns (
   id TEXT PRIMARY KEY,
   category social_category_enum NOT NULL DEFAULT 'alimentacao',
@@ -147,7 +218,6 @@ CREATE TABLE IF NOT EXISTS donations (
   created_at TIMESTAMPTZ DEFAULT now()
 );
 
--- 7. VOLUNTÁRIOS
 CREATE TABLE IF NOT EXISTS volunteers (
   id TEXT PRIMARY KEY,
   name VARCHAR(150) NOT NULL,
@@ -161,7 +231,6 @@ CREATE TABLE IF NOT EXISTS volunteers (
   created_at TIMESTAMPTZ DEFAULT now()
 );
 
--- 8. CONTAS DE PARCEIROS E UTILIZADORES (ONG, EMPRESA, GOVERNO, CIDADÃO, ADMIN)
 CREATE TABLE IF NOT EXISTS accounts (
   id TEXT PRIMARY KEY,
   name VARCHAR(150) NOT NULL,
@@ -172,13 +241,12 @@ CREATE TABLE IF NOT EXISTS accounts (
   province_name VARCHAR(100) NOT NULL,
   municipality_name VARCHAR(100) NOT NULL,
   registration_code VARCHAR(100),
-  password_hash TEXT NOT NULL,
+  password_hash TEXT NOT NULL DEFAULT '',
   verified BOOLEAN DEFAULT false,
   suspended BOOLEAN DEFAULT false,
   created_at TIMESTAMPTZ DEFAULT now()
 );
 
--- 9. GRUPOS DE AJUDA E RECOLHA DE DONATIVOS
 CREATE TABLE IF NOT EXISTS help_groups (
   id TEXT PRIMARY KEY,
   category social_category_enum NOT NULL DEFAULT 'alimentacao',
@@ -196,7 +264,9 @@ CREATE TABLE IF NOT EXISTS help_groups (
   created_at TIMESTAMPTZ DEFAULT now()
 );
 
--- 10. ÍNDICES PARA CONSULTAS RÁPIDAS POR PROVÍNCIA E CATEGORIA
+-- ==============================================================================
+-- 5. ÍNDICES DE DESEMPENHO
+-- ==============================================================================
 CREATE INDEX IF NOT EXISTS idx_help_requests_province ON help_requests(province_name);
 CREATE INDEX IF NOT EXISTS idx_help_requests_category ON help_requests(category);
 CREATE INDEX IF NOT EXISTS idx_help_requests_status ON help_requests(status);

@@ -42,6 +42,15 @@ import {
   type SessionPayload,
 } from './edgeAuth';
 import {
+  handleBetterAuthRequest,
+  isGoogleAuthConfigured,
+  resolveBetterAuthSession,
+  signInEmailWithBetterAuth,
+  signOutWithBetterAuth,
+  signUpEmailWithBetterAuth,
+} from './betterAuth';
+import { API_SECURITY_HEADERS } from './securityHeaders';
+import {
   addAuditLogEdge,
   addBroadcastAdminEdge,
   addCampaignEdge,
@@ -134,6 +143,12 @@ const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
 const ALLOWED_VIDEO_MIMES = new Set(['video/mp4', 'video/webm', 'video/quicktime']);
 
 const ipHourlyHits = new Map<string, number[]>();
+const scopedRateLimits = new Map<string, number[]>();
+
+export function resetRateLimitStoreForTests(): void {
+  ipHourlyHits.clear();
+  scopedRateLimits.clear();
+}
 
 function checkHourlyRateLimit(ip: string, limitPerHour: number): boolean {
   const now = Date.now();
@@ -146,6 +161,95 @@ function checkHourlyRateLimit(ip: string, limitPerHour: number): boolean {
   recent.push(now);
   ipHourlyHits.set(ip, recent);
   return true;
+}
+
+function checkScopedRateLimit(
+  scope: string,
+  key: string,
+  limit: number,
+  windowMs: number
+): { allowed: boolean; retryAfterSec: number } {
+  const now = Date.now();
+  const bucketKey = `${scope}:${key}`;
+  const recent = (scopedRateLimits.get(bucketKey) || []).filter((ts) => now - ts < windowMs);
+  if (recent.length >= limit) {
+    scopedRateLimits.set(bucketKey, recent);
+    const oldest = recent[0] ?? now;
+    const retryAfterSec = Math.max(1, Math.ceil((windowMs - (now - oldest)) / 1000));
+    return { allowed: false, retryAfterSec };
+  }
+  recent.push(now);
+  scopedRateLimits.set(bucketKey, recent);
+  return { allowed: true, retryAfterSec: 0 };
+}
+
+function decodeBase64Prefix(base64Payload: string, maxBytes = 16): Uint8Array | null {
+  try {
+    // 24 base64 chars decode to 18 bytes — sufficient for all supported file magic headers
+    const slice = base64Payload.slice(0, Math.ceil(maxBytes / 3) * 4);
+    const binary = atob(slice);
+    const out = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      out[i] = binary.charCodeAt(i);
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Verifies the real binary file header (magic bytes) of uploaded Base64 media
+ * to prevent disguised/polyglot file upload attacks.
+ */
+export function hasValidMediaMagicBytes(mimeType: string, base64Payload: string): boolean {
+  const bytes = decodeBase64Prefix(base64Payload, 16);
+  if (!bytes || bytes.length < 4) return false;
+
+  if (mimeType === 'image/jpeg') {
+    return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  }
+  if (mimeType === 'image/png') {
+    return (
+      bytes.length >= 8 &&
+      bytes[0] === 0x89 &&
+      bytes[1] === 0x50 &&
+      bytes[2] === 0x4e &&
+      bytes[3] === 0x47 &&
+      bytes[4] === 0x0d &&
+      bytes[5] === 0x0a &&
+      bytes[6] === 0x1a &&
+      bytes[7] === 0x0a
+    );
+  }
+  if (mimeType === 'image/webp') {
+    return (
+      bytes.length >= 12 &&
+      bytes[0] === 0x52 &&
+      bytes[1] === 0x49 &&
+      bytes[2] === 0x46 &&
+      bytes[3] === 0x46 &&
+      bytes[8] === 0x57 &&
+      bytes[9] === 0x45 &&
+      bytes[10] === 0x42 &&
+      bytes[11] === 0x50
+    );
+  }
+  if (mimeType === 'video/mp4' || mimeType === 'video/quicktime') {
+    // ISO Base Media File Format: bytes 4..7 == 'ftyp'
+    return (
+      bytes.length >= 8 &&
+      bytes[4] === 0x66 &&
+      bytes[5] === 0x74 &&
+      bytes[6] === 0x79 &&
+      bytes[7] === 0x70
+    );
+  }
+  if (mimeType === 'video/webm') {
+    // EBML header: 1A 45 DF A3
+    return bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3;
+  }
+  return false;
 }
 
 function cleanText(value: unknown, maxLen = 240): string {
@@ -177,7 +281,8 @@ function cleanResolutionPhoto(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
   const trimmed = value.trim();
   if (!trimmed || trimmed.length > 460_000) return undefined;
-  if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(trimmed)) {
+  const match = trimmed.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
+  if (match && hasValidMediaMagicBytes(match[1], match[2])) {
     return trimmed;
   }
   return undefined;
@@ -195,10 +300,12 @@ function cleanMediaAttachments(raw: unknown): MediaAttachment[] | undefined {
     const fileName = cleanText(obj.fileName, 60) || undefined;
 
     if (ALLOWED_IMAGE_MIMES.has(mimeType)) {
+      const payload = dataUrl.slice(dataUrl.indexOf(',') + 1);
       if (
         dataUrl.length <= 460_000 &&
         dataUrl.startsWith(`data:${mimeType};base64,`) &&
-        /^[A-Za-z0-9+/=]+$/.test(dataUrl.slice(dataUrl.indexOf(',') + 1))
+        /^[A-Za-z0-9+/=]+$/.test(payload) &&
+        hasValidMediaMagicBytes(mimeType, payload)
       ) {
         result.push({
           id: randomId('med'),
@@ -209,11 +316,13 @@ function cleanMediaAttachments(raw: unknown): MediaAttachment[] | undefined {
         });
       }
     } else if (ALLOWED_VIDEO_MIMES.has(mimeType)) {
+      const payload = dataUrl.slice(dataUrl.indexOf(',') + 1);
       // Base64 overhead for <=3.5MB binary is ~4.9MB string
       if (
         dataUrl.length <= 5_000_000 &&
         dataUrl.startsWith(`data:${mimeType};base64,`) &&
-        /^[A-Za-z0-9+/=]+$/.test(dataUrl.slice(dataUrl.indexOf(',') + 1))
+        /^[A-Za-z0-9+/=]+$/.test(payload) &&
+        hasValidMediaMagicBytes(mimeType, payload)
       ) {
         result.push({
           id: randomId('med'),
@@ -258,17 +367,37 @@ function pickCampaignImage(category: SocialCategory): string {
 function jsonResponse(
   data: unknown,
   status = 200,
-  corsHeaders: Record<string, string> = {}
+  corsHeaders: Record<string, string> = {},
+  options?: { setCookies?: string[]; authToken?: string | null; extraHeaders?: Record<string, string> }
 ): Response {
-  return new Response(JSON.stringify(data), {
-    status,
-    headers: {
-      'Content-Type': 'application/json; charset=utf-8',
-      'Cache-Control': 'no-store',
-      ...corsHeaders,
-    },
+  const headers = new Headers({
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    ...API_SECURITY_HEADERS,
+    ...corsHeaders,
+    ...(options?.extraHeaders || {}),
   });
+  if (options?.authToken) {
+    headers.set('set-auth-token', options.authToken);
+  }
+  if (options?.setCookies) {
+    for (const cookie of options.setCookies) {
+      headers.append('Set-Cookie', cookie);
+    }
+  }
+  return new Response(JSON.stringify(data), { status, headers });
 }
+
+const CUSTOM_AUTH_ROUTES = new Set([
+  '/api/auth/status',
+  '/api/auth/me',
+  '/api/auth/register',
+  '/api/auth/login',
+  '/api/auth/logout',
+  '/api/auth/complete-profile',
+  '/api/auth/admin-bootstrap',
+  '/api/auth/admin-login',
+]);
 
 async function parseJsonBody(request: Request): Promise<Record<string, unknown>> {
   try {
@@ -282,10 +411,145 @@ async function parseJsonBody(request: Request): Promise<Record<string, unknown>>
   }
 }
 
+function isAccountRestricted(acc: {
+  suspended?: boolean;
+  blocked?: boolean;
+  banned?: boolean;
+  moderationStatus?: string;
+}): boolean {
+  return Boolean(
+    acc.suspended ||
+      acc.blocked ||
+      acc.banned ||
+      acc.moderationStatus === 'suspended' ||
+      acc.moderationStatus === 'blocked' ||
+      acc.moderationStatus === 'banned'
+  );
+}
+
+async function resolveAccountUserFromSession(
+  session: SessionPayload,
+  env: RuntimeEnv
+): Promise<AccountUser | null> {
+  if (session.role === 'admin') {
+    if (session.userId === 'admin-root') {
+      return {
+        id: 'admin-root',
+        name: 'Super Admin MapaJuda',
+        organizationName: 'Equipa Gestora MapaJuda Angola',
+        entityType: 'outro',
+        email: 'admin@mapajuda.ao',
+        phone: '+244 923 410 220',
+        role: 'admin',
+        province: 'Luanda',
+        municipality: 'Luanda',
+        approvalStatus: 'approved',
+        verified: true,
+        createdAt: new Date().toISOString(),
+      };
+    }
+    const staff = await findStaffByEmailEdge(session.email, env);
+    if (!staff || staff.status === 'suspended') return null;
+    return {
+      id: staff.id,
+      name: staff.name,
+      organizationName: `Equipa Interna · ${staff.department}`,
+      entityType: 'outro',
+      email: staff.email,
+      phone: '+244',
+      role: 'admin',
+      province: 'Luanda',
+      municipality: 'Luanda',
+      approvalStatus: 'approved',
+      verified: true,
+      staffAccessLevel: staff.accessLevel,
+      staffPermissions: staff.permissions,
+      createdAt: staff.createdAt,
+    };
+  }
+
+  const accById = await findAccountByIdEdge(session.userId, env);
+  const acc = accById || (session.email ? await findAccountByEmailEdge(session.email, env) : null);
+  if (acc) {
+    if (isAccountRestricted(acc)) return null;
+    return sanitizeAccount(acc);
+  }
+
+  // Better Auth authenticated user without a MapaJuda profile yet (e.g., first-time OAuth)
+  if (session.email) {
+    return registerAccountEdge(
+      {
+        id: session.userId,
+        name: session.name || session.email.split('@')[0],
+        entityType: 'cidadao',
+        focusAreas: [],
+        hasPhysicalPoint: false,
+        email: session.email,
+        phone: '',
+        role: 'cidadao',
+        province: 'Luanda',
+        municipality: 'Luanda',
+        passwordHash: '',
+        approvalStatus: 'approved',
+        verified: true,
+        suspended: false,
+        teamMembers: [],
+        createdAt: new Date().toISOString(),
+      },
+      env
+    );
+  }
+
+  return null;
+}
+
 async function resolveSession(
   request: Request,
   env: RuntimeEnv
 ): Promise<SessionPayload | null> {
+  // 1. Primary: Better Auth session (validates both HttpOnly cookies and Bearer token)
+  const baSession = await resolveBetterAuthSession(request, env);
+  if (baSession?.user?.email) {
+    const email = baSession.user.email.trim().toLowerCase();
+    const exp = Math.floor(new Date(baSession.session.expiresAt).getTime() / 1000);
+
+    const staff = await findStaffByEmailEdge(email, env);
+    if (staff) {
+      if (staff.status === 'suspended') return null;
+      return {
+        userId: staff.id,
+        role: 'admin',
+        name: staff.name,
+        email: staff.email,
+        exp,
+        jti: baSession.session.id,
+      };
+    }
+
+    const account = await findAccountByEmailEdge(email, env);
+    if (account) {
+      if (isAccountRestricted(account)) return null;
+      return {
+        userId: account.id,
+        role: account.role,
+        name: account.organizationName || account.name,
+        email: account.email,
+        exp,
+        jti: baSession.session.id,
+      };
+    }
+
+    return {
+      userId: baSession.user.id,
+      role: 'cidadao',
+      name: baSession.user.name || email.split('@')[0],
+      email,
+      exp,
+      jti: baSession.session.id,
+    };
+  }
+
+  // 2. Fallback: HMAC Bearer token (used for Chave Mestre ADMIN_PASSCODE root sessions)
   const token = extractBearerToken(request);
   return verifySessionToken(token, env);
 }
@@ -313,8 +577,10 @@ export async function handleApiRequest(request: Request, env: RuntimeEnv): Promi
         {
           ok: true,
           service: 'mapajuda-angola-api',
-          runtime: 'edge-compatible',
-          database: isNeonConfiguredEdge(env) ? 'neon-http-serverless' : 'local-persistent',
+          runtime: 'vercel-nodejs-compatible',
+          authEngine: 'better-auth',
+          googleAuthEnabled: isGoogleAuthConfigured(env),
+          database: isNeonConfiguredEdge(env) ? 'neon-postgresql' : 'local-persistent',
           timestamp: new Date().toISOString(),
         },
         200,
@@ -335,7 +601,9 @@ export async function handleApiRequest(request: Request, env: RuntimeEnv): Promi
           defaultCenter: { lat: -8.8383, lng: 13.2344 },
           mapboxToken: publicMapboxToken,
           hasMapboxToken: Boolean(publicMapboxToken),
-          databaseEngine: isNeonConfiguredEdge(env) ? 'neon-http-serverless' : 'local-persistent',
+          authEngine: 'better-auth',
+          googleAuthEnabled: isGoogleAuthConfigured(env),
+          databaseEngine: isNeonConfiguredEdge(env) ? 'neon-postgresql' : 'local-persistent',
         },
         200,
         corsHeaders
@@ -347,37 +615,73 @@ export async function handleApiRequest(request: Request, env: RuntimeEnv): Promi
       return jsonResponse(payload, 200, corsHeaders);
     }
 
-    // --- Authentication Status & Account Routes ---
-    if (method === 'GET' && pathname === '/api/auth/status') {
+    // --- Native Better Auth Endpoints (/api/auth/ok, /sign-up/*, /sign-in/*, /get-session, /callback/*, etc.) ---
+    if (pathname.startsWith('/api/auth/') && !CUSTOM_AUTH_ROUTES.has(pathname)) {
+      const clientIp = getClientIpEdge(request);
+      if (method === 'POST' && pathname === '/api/auth/sign-in/email') {
+        const rl = checkScopedRateLimit('auth_login', clientIp, 15, 15 * 60 * 1000);
+        if (!rl.allowed) {
+          return jsonResponse(
+            { error: 'Muitas tentativas de acesso. Aguarde alguns minutos e tente novamente.' },
+            429,
+            corsHeaders,
+            { extraHeaders: { 'Retry-After': String(rl.retryAfterSec) } }
+          );
+        }
+        const cloned = request.clone();
+        const previewBody = await parseJsonBody(cloned);
+        const loginEmail = cleanEmail(previewBody.email);
+        if (loginEmail) {
+          const staff = await findStaffByEmailEdge(loginEmail, env);
+          if (staff && staff.status === 'suspended') {
+            return jsonResponse(
+              { error: 'O acesso deste funcionário encontra-se suspenso.' },
+              403,
+              corsHeaders
+            );
+          }
+          const existingAccount = await findAccountByEmailEdge(loginEmail, env);
+          if (existingAccount && isAccountRestricted(existingAccount)) {
+            return jsonResponse(
+              {
+                error: existingAccount.moderationReason
+                  ? `Esta conta encontra-se restrita. Motivo: ${existingAccount.moderationReason}`
+                  : 'Esta conta encontra-se suspensa ou bloqueada pela moderação.',
+              },
+              403,
+              corsHeaders
+            );
+          }
+        }
+      } else if (method === 'POST' && pathname === '/api/auth/sign-up/email') {
+        const rl = checkScopedRateLimit('auth_register', clientIp, 10, 60 * 60 * 1000);
+        if (!rl.allowed) {
+          return jsonResponse(
+            { error: 'Limite de registos temporariamente atingido. Tente novamente mais tarde.' },
+            429,
+            corsHeaders,
+            { extraHeaders: { 'Retry-After': String(rl.retryAfterSec) } }
+          );
+        }
+      }
+      return handleBetterAuthRequest(request, env, { ...API_SECURITY_HEADERS, ...corsHeaders });
+    }
+
+    // --- Authentication Status, Profile & Better Auth Bridged Account Routes ---
+    if (method === 'GET' && (pathname === '/api/auth/status' || pathname === '/api/auth/me')) {
       const envPasscode = env.ADMIN_PASSCODE?.trim();
       const savedHash = await getAdminPasswordHashEdge(env);
       const session = await resolveSession(request, env);
-      let user: AccountUser | null = null;
-      if (session) {
-        if (session.role === 'admin') {
-          user = {
-            id: 'admin-root',
-            name: 'Super Admin MapaJuda',
-            organizationName: 'Equipa Gestora MapaJuda Angola',
-            entityType: 'outro',
-            email: 'admin@mapajuda.ao',
-            phone: '+244 923 410 220',
-            role: 'admin',
-            province: 'Luanda',
-            municipality: 'Luanda',
-            approvalStatus: 'approved',
-            verified: true,
-            createdAt: new Date().toISOString(),
-          };
-        } else {
-          const acc = await findAccountByIdEdge(session.userId, env);
-          if (acc && !acc.suspended) user = sanitizeAccount(acc);
-        }
-      }
+      const user = session ? await resolveAccountUserFromSession(session, env) : null;
+      const baSession = await resolveBetterAuthSession(request, env);
+
       return jsonResponse(
         {
           adminConfigured: Boolean(envPasscode || savedHash),
           envAdminActive: Boolean(envPasscode),
+          authEngine: 'better-auth',
+          googleAuthEnabled: isGoogleAuthConfigured(env),
+          token: baSession?.session?.token || null,
           user,
         },
         200,
@@ -385,7 +689,94 @@ export async function handleApiRequest(request: Request, env: RuntimeEnv): Promi
       );
     }
 
+    if (method === 'POST' && pathname === '/api/auth/complete-profile') {
+      const session = await resolveSession(request, env);
+      if (!session || !session.email) {
+        return jsonResponse({ error: 'Inicie sessão para completar o perfil.' }, 401, corsHeaders);
+      }
+      const body = await parseJsonBody(request);
+      const name = cleanText(body.name, 100) || session.name;
+      const phone = cleanText(body.phone, 40);
+      const role: AccountRole = VALID_PUBLIC_ROLES.has(body.role as AccountRole)
+        ? (body.role as AccountRole)
+        : 'ong';
+      const entityType: EntityCategoryType = VALID_ENTITY_TYPES.has(
+        body.entityType as EntityCategoryType
+      )
+        ? (body.entityType as EntityCategoryType)
+        : role === 'cidadao'
+        ? 'cidadao'
+        : role === 'empresa'
+        ? 'empresa'
+        : role === 'governo'
+        ? 'governo'
+        : 'ong';
+      const focusAreas = Array.isArray(body.focusAreas)
+        ? body.focusAreas
+            .filter((c): c is SocialCategory => VALID_CATEGORIES.has(c as SocialCategory))
+            .slice(0, 6)
+        : [];
+      const isInstitutional = role !== 'cidadao';
+
+      const existing = await findAccountByEmailEdge(session.email, env);
+      if (existing) {
+        const updated = await updateAccountAdminEdge(
+          existing.id,
+          {
+            name,
+            organizationName: isInstitutional
+              ? cleanText(body.organizationName, 140) || name
+              : undefined,
+            phone: phone || existing.phone,
+            province: cleanText(body.province, 80) || existing.province,
+            municipality: cleanText(body.municipality, 80) || existing.municipality,
+            role,
+            entityType,
+          },
+          env
+        );
+        return jsonResponse({ user: updated || sanitizeAccount(existing) }, 200, corsHeaders);
+      }
+
+      const created = await registerAccountEdge(
+        {
+          id: session.userId,
+          name,
+          organizationName: isInstitutional
+            ? cleanText(body.organizationName, 140) || name
+            : undefined,
+          entityType,
+          focusAreas,
+          physicalAddress: cleanText(body.physicalAddress, 180) || undefined,
+          hasPhysicalPoint: Boolean(body.hasPhysicalPoint && isInstitutional),
+          email: session.email,
+          phone,
+          role,
+          province: cleanText(body.province, 80) || 'Luanda',
+          municipality: cleanText(body.municipality, 80) || 'Luanda',
+          registrationCode: cleanText(body.registrationCode, 60) || undefined,
+          passwordHash: '',
+          approvalStatus: isInstitutional ? 'pending_approval' : 'approved',
+          verified: false,
+          suspended: false,
+          teamMembers: [],
+          createdAt: new Date().toISOString(),
+        },
+        env
+      );
+      return jsonResponse({ user: created }, 201, corsHeaders);
+    }
+
     if (method === 'POST' && pathname === '/api/auth/register') {
+      const rl = checkScopedRateLimit('auth_register', getClientIpEdge(request), 10, 60 * 60 * 1000);
+      if (!rl.allowed) {
+        return jsonResponse(
+          { error: 'Limite de registos atingido. Tente novamente mais tarde.' },
+          429,
+          corsHeaders,
+          { extraHeaders: { 'Retry-After': String(rl.retryAfterSec) } }
+        );
+      }
       const body = await parseJsonBody(request);
       const name = cleanText(body.name, 100);
       const email = cleanEmail(body.email);
@@ -436,8 +827,17 @@ export async function handleApiRequest(request: Request, env: RuntimeEnv): Promi
         : [];
       const isInstitutional = role !== 'cidadao';
 
+      const baSignUp = await signUpEmailWithBetterAuth({ name, email, password }, request, env);
+      if (!baSignUp.ok || !baSignUp.token) {
+        return jsonResponse(
+          { error: baSignUp.error || 'Este e-mail já está registado. Clique em Entrar.' },
+          baSignUp.status >= 400 ? baSignUp.status : 409,
+          corsHeaders
+        );
+      }
+
       const newAccount = {
-        id: randomId('acc'),
+        id: baSignUp.userId || randomId('acc'),
         name,
         organizationName: isInstitutional
           ? cleanText(body.organizationName, 140) || name
@@ -452,7 +852,7 @@ export async function handleApiRequest(request: Request, env: RuntimeEnv): Promi
         province: cleanText(body.province, 80) || 'Luanda',
         municipality: cleanText(body.municipality, 80) || 'Luanda',
         registrationCode: cleanText(body.registrationCode, 60) || undefined,
-        passwordHash: await hashPasswordEdge(password),
+        passwordHash: '',
         approvalStatus: isInstitutional ? ('pending_approval' as const) : ('approved' as const),
         verified: false,
         suspended: false,
@@ -461,15 +861,6 @@ export async function handleApiRequest(request: Request, env: RuntimeEnv): Promi
       };
 
       const user = await registerAccountEdge(newAccount, env);
-      const token = await signSessionToken(
-        {
-          userId: user.id,
-          role: user.role,
-          name: user.organizationName || user.name,
-          email: user.email,
-        },
-        env
-      );
 
       await addAuditLogEdge(
         {
@@ -479,13 +870,18 @@ export async function handleApiRequest(request: Request, env: RuntimeEnv): Promi
           action: 'REGISTER_ACCOUNT',
           entity: 'account',
           entityId: user.id,
-          details: `Nova conta (${entityType}) registada em ${user.municipality}, ${user.province}.`,
+          details: `Nova conta (${entityType}) registada via Better Auth em ${user.municipality}, ${user.province}.`,
           ip: getClientIpEdge(request),
         },
         env
       );
 
-      return jsonResponse({ token, user }, 201, corsHeaders);
+      return jsonResponse(
+        { token: baSignUp.token, user, authProvider: 'better-auth' },
+        201,
+        corsHeaders,
+        { setCookies: baSignUp.setCookies, authToken: baSignUp.token }
+      );
     }
 
     // --- Public Visit Analytics Endpoint ---
@@ -500,6 +896,15 @@ export async function handleApiRequest(request: Request, env: RuntimeEnv): Promi
     }
 
     if (method === 'POST' && pathname === '/api/auth/login') {
+      const rl = checkScopedRateLimit('auth_login', getClientIpEdge(request), 15, 15 * 60 * 1000);
+      if (!rl.allowed) {
+        return jsonResponse(
+          { error: 'Muitas tentativas de acesso. Aguarde alguns minutos.' },
+          429,
+          corsHeaders,
+          { extraHeaders: { 'Retry-After': String(rl.retryAfterSec) } }
+        );
+      }
       const body = await parseJsonBody(request);
       const email = cleanEmail(body.email);
       const password = typeof body.password === 'string' ? body.password : '';
@@ -507,25 +912,76 @@ export async function handleApiRequest(request: Request, env: RuntimeEnv): Promi
         return jsonResponse({ error: 'Informe o e-mail e a senha.' }, 400, corsHeaders);
       }
 
-      // Check internal staff credentials first if a passwordHash is configured
+      // Check moderation status before issuing any Better Auth session
       const staff = await findStaffByEmailEdge(email, env);
-      if (staff && staff.passwordHash && (await verifyPasswordEdge(password, staff.passwordHash))) {
-        if (staff.status === 'suspended') {
+      if (staff && staff.status === 'suspended') {
+        return jsonResponse(
+          { error: 'O acesso deste funcionário encontra-se suspenso.' },
+          403,
+          corsHeaders
+        );
+      }
+
+      const account = await findAccountByEmailEdge(email, env);
+      if (account) {
+        if (account.banned || account.moderationStatus === 'banned') {
           return jsonResponse(
-            { error: 'O acesso deste funcionário encontra-se suspenso.' },
+            {
+              error: `Esta conta foi banida permanentemente.${account.moderationReason ? ` Motivo: ${account.moderationReason}` : ''}`,
+            },
             403,
             corsHeaders
           );
         }
-        const token = await signSessionToken(
-          {
-            userId: staff.id,
-            role: 'admin',
-            name: staff.name,
-            email: staff.email,
-          },
-          env
-        );
+        if (account.blocked || account.moderationStatus === 'blocked') {
+          return jsonResponse(
+            {
+              error: `Esta conta encontra-se bloqueada.${account.moderationReason ? ` Motivo: ${account.moderationReason}` : ''}`,
+            },
+            403,
+            corsHeaders
+          );
+        }
+        if (account.suspended || account.moderationStatus === 'suspended') {
+          return jsonResponse(
+            {
+              error: `Esta conta foi suspensa temporariamente.${account.moderationReason ? ` Motivo: ${account.moderationReason}` : ''}`,
+            },
+            403,
+            corsHeaders
+          );
+        }
+      }
+
+      // Authenticate via Better Auth first
+      let baLogin = await signInEmailWithBetterAuth({ email, password }, request, env);
+
+      // One-time transparent migration into Better Auth for pre-existing/legacy password hashes
+      if (!baLogin.ok) {
+        if (staff && staff.passwordHash && (await verifyPasswordEdge(password, staff.passwordHash))) {
+          baLogin = await signUpEmailWithBetterAuth(
+            { name: staff.name, email: staff.email, password },
+            request,
+            env
+          );
+        } else if (
+          account &&
+          account.passwordHash &&
+          (await verifyPasswordEdge(password, account.passwordHash))
+        ) {
+          baLogin = await signUpEmailWithBetterAuth(
+            { name: account.name, email: account.email, password },
+            request,
+            env
+          );
+        }
+      }
+
+      if (!baLogin.ok || !baLogin.token) {
+        return jsonResponse({ error: 'E-mail ou senha incorretos.' }, 401, corsHeaders);
+      }
+
+      if (staff) {
         const user: AccountUser = {
           id: staff.id,
           name: staff.name,
@@ -550,61 +1006,54 @@ export async function handleApiRequest(request: Request, env: RuntimeEnv): Promi
             action: 'STAFF_LOGIN',
             entity: 'staff',
             entityId: staff.id,
-            details: `Funcionário "${staff.name}" (${staff.accessLevel}) iniciou sessão.`,
+            details: `Funcionário "${staff.name}" (${staff.accessLevel}) iniciou sessão via Better Auth.`,
             ip: getClientIpEdge(request),
           },
           env
         );
-        return jsonResponse({ token, user }, 200, corsHeaders);
-      }
-
-      const account = await findAccountByEmailEdge(email, env);
-      if (!account || !(await verifyPasswordEdge(password, account.passwordHash))) {
-        return jsonResponse({ error: 'E-mail ou senha incorretos.' }, 401, corsHeaders);
-      }
-      if (account.banned || account.moderationStatus === 'banned') {
         return jsonResponse(
-          {
-            error: `Esta conta foi banida permanentemente.${account.moderationReason ? ` Motivo: ${account.moderationReason}` : ''}`,
-          },
-          403,
-          corsHeaders
-        );
-      }
-      if (account.blocked || account.moderationStatus === 'blocked') {
-        return jsonResponse(
-          {
-            error: `Esta conta encontra-se bloqueada.${account.moderationReason ? ` Motivo: ${account.moderationReason}` : ''}`,
-          },
-          403,
-          corsHeaders
-        );
-      }
-      if (account.suspended || account.moderationStatus === 'suspended') {
-        return jsonResponse(
-          {
-            error: `Esta conta foi suspensa temporariamente.${account.moderationReason ? ` Motivo: ${account.moderationReason}` : ''}`,
-          },
-          403,
-          corsHeaders
+          { token: baLogin.token, user, authProvider: 'better-auth' },
+          200,
+          corsHeaders,
+          { setCookies: baLogin.setCookies, authToken: baLogin.token }
         );
       }
 
-      const user = sanitizeAccount(account);
-      const token = await signSessionToken(
-        {
-          userId: user.id,
-          role: user.role,
-          name: user.organizationName || user.name,
-          email: user.email,
-        },
-        env
+      const user = account
+        ? sanitizeAccount(account)
+        : await registerAccountEdge(
+            {
+              id: baLogin.userId || randomId('acc'),
+              name: email.split('@')[0],
+              entityType: 'cidadao',
+              focusAreas: [],
+              hasPhysicalPoint: false,
+              email,
+              phone: '',
+              role: 'cidadao',
+              province: 'Luanda',
+              municipality: 'Luanda',
+              passwordHash: '',
+              approvalStatus: 'approved',
+              verified: true,
+              suspended: false,
+              teamMembers: [],
+              createdAt: new Date().toISOString(),
+            },
+            env
+          );
+
+      return jsonResponse(
+        { token: baLogin.token, user, authProvider: 'better-auth' },
+        200,
+        corsHeaders,
+        { setCookies: baLogin.setCookies, authToken: baLogin.token }
       );
-      return jsonResponse({ token, user }, 200, corsHeaders);
     }
 
     if (method === 'POST' && pathname === '/api/auth/logout') {
-      return jsonResponse({ ok: true }, 200, corsHeaders);
+      const clearCookies = await signOutWithBetterAuth(request, env);
+      return jsonResponse({ ok: true }, 200, corsHeaders, { setCookies: clearCookies });
     }
 
     // --- Admin Bootstrap & Login ---
@@ -679,6 +1128,17 @@ export async function handleApiRequest(request: Request, env: RuntimeEnv): Promi
       method === 'POST' &&
       (pathname === '/api/auth/admin-login' || pathname === '/api/admin/login')
     ) {
+      const clientIp = getClientIpEdge(request);
+      const rl = checkScopedRateLimit('admin_login', clientIp, 10, 15 * 60 * 1000);
+      if (!rl.allowed) {
+        return jsonResponse(
+          { error: 'Muitas tentativas falhadas de acesso administrativo. Aguarde 15 minutos.' },
+          429,
+          corsHeaders,
+          { extraHeaders: { 'Retry-After': String(rl.retryAfterSec) } }
+        );
+      }
+
       const body = await parseJsonBody(request);
       const password = typeof body.password === 'string' ? body.password : '';
       if (!password) {
@@ -701,6 +1161,19 @@ export async function handleApiRequest(request: Request, env: RuntimeEnv): Promi
       }
 
       if (!ok) {
+        await addAuditLogEdge(
+          {
+            userId: 'anonymous',
+            userName: 'Tentativa Admin',
+            userRole: 'anonymous',
+            action: 'ADMIN_LOGIN_FAILED',
+            entity: 'auth',
+            entityId: 'admin-root',
+            details: 'Tentativa falhada de autenticação no painel administrativo.',
+            ip: clientIp,
+          },
+          env
+        );
         return jsonResponse({ error: 'Senha de administrador incorreta.' }, 401, corsHeaders);
       }
 
@@ -1108,6 +1581,20 @@ export async function handleApiRequest(request: Request, env: RuntimeEnv): Promi
     const reqConfirmPinMatch = pathname.match(/^\/api\/requests\/([^/]+)\/confirm-anonymous$/);
     if (method === 'POST' && reqConfirmPinMatch) {
       const id = cleanText(decodeURIComponent(reqConfirmPinMatch[1]), 60);
+      const pinRl = checkScopedRateLimit(
+        'pin_confirm',
+        `${getClientIpEdge(request)}:${id}`,
+        8,
+        15 * 60 * 1000
+      );
+      if (!pinRl.allowed) {
+        return jsonResponse(
+          { error: 'Muitas tentativas de PIN. Aguarde alguns minutos antes de tentar novamente.' },
+          429,
+          corsHeaders,
+          { extraHeaders: { 'Retry-After': String(pinRl.retryAfterSec) } }
+        );
+      }
       const body = await parseJsonBody(request);
       const pin = cleanText(body.trackingCode || body.pin, 20);
       if (!pin) {

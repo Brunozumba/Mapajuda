@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import React, { Suspense, lazy, useEffect, useState, useCallback, useMemo } from 'react';
 import {
   ShieldCheck,
   CheckCircle2,
@@ -8,6 +8,7 @@ import {
   Heart,
   FileText,
   Scale,
+  Cookie,
 } from 'lucide-react';
 import { Navbar } from './components/Navbar';
 import { InteractiveMap, type FeedScope } from './components/InteractiveMap';
@@ -16,16 +17,12 @@ import { HelpRequestWizard } from './components/HelpRequestWizard';
 import { WantToHelpModal } from './components/WantToHelpModal';
 import { DonationModal } from './components/DonationModal';
 import { SupportPointModal } from './components/SupportPointModal';
-import { DistributionPointsView } from './components/DistributionPointsView';
-import { CampaignsView } from './components/CampaignsView';
-import { VolunteerArea } from './components/VolunteerArea';
-import { ImpactView } from './components/ImpactView';
 import { AuthModal } from './components/AuthModal';
 import { CreateCampaignGroupModal } from './components/CreateCampaignGroupModal';
-import { AdminPanelView } from './components/AdminPanelView';
-import { OrganizationPanelView } from './components/OrganizationPanelView';
 import { PlatformSupportModal } from './components/PlatformSupportModal';
 import { LegalDocumentModal, type LegalDocType } from './components/LegalDocumentModal';
+import { PWAInstallButton, OfflineIndicator } from './components/PWAInstallButton';
+import { CookieConsentBanner } from './components/CookieConsentBanner';
 import {
   AdminTopBanner,
   AdminInlineBroadcasts,
@@ -33,8 +30,31 @@ import {
   useBroadcastDismissals,
 } from './components/AdminBroadcastOverlay';
 import { mapaJudaApi, getFallbackBootstrap } from './services/api';
+import { authClient, setBetterAuthToken } from './lib/authClient';
+import { syncDocumentSeo } from './services/seoManager';
+import { trackConversionEvent } from './services/marketingAnalytics';
 import { DEFAULT_PAGE_TEXTS } from './services/pageTextDefaults';
 import { UN_SDGS_ANGOLA } from './services/sdgs';
+
+// Code-split secondary views to keep initial mobile load fast
+const DistributionPointsView = lazy(() =>
+  import('./components/DistributionPointsView').then((m) => ({ default: m.DistributionPointsView }))
+);
+const CampaignsView = lazy(() =>
+  import('./components/CampaignsView').then((m) => ({ default: m.CampaignsView }))
+);
+const VolunteerArea = lazy(() =>
+  import('./components/VolunteerArea').then((m) => ({ default: m.VolunteerArea }))
+);
+const ImpactView = lazy(() =>
+  import('./components/ImpactView').then((m) => ({ default: m.ImpactView }))
+);
+const OrganizationPanelView = lazy(() =>
+  import('./components/OrganizationPanelView').then((m) => ({ default: m.OrganizationPanelView }))
+);
+const AdminPanelView = lazy(() =>
+  import('./components/AdminPanelView').then((m) => ({ default: m.AdminPanelView }))
+);
 import type {
   HelpRequest,
   Organization,
@@ -71,9 +91,13 @@ function getAnonymousSessionVisitorId(): string {
 
 function readInitialRoute(): { tab: string; legalDoc: LegalDocType | null } {
   if (typeof window === 'undefined') return { tab: 'map', legalDoc: null };
-  const path = window.location.pathname.toLowerCase();
+  const path = window.location.pathname.replace(/\/+$/, '').toLowerCase() || '/';
   if (path === '/admin') return { tab: 'admin', legalDoc: null };
   if (path === '/painel-organizacao') return { tab: 'org-panel', legalDoc: null };
+  if (path === '/pontos') return { tab: 'points', legalDoc: null };
+  if (path === '/campanhas') return { tab: 'campaigns', legalDoc: null };
+  if (path === '/voluntarios') return { tab: 'volunteers', legalDoc: null };
+  if (path === '/impacto') return { tab: 'impact', legalDoc: null };
   if (path === '/privacidade') return { tab: 'map', legalDoc: 'privacy' };
   if (path === '/termos-de-uso') return { tab: 'map', legalDoc: 'terms' };
   return { tab: 'map', legalDoc: null };
@@ -90,9 +114,10 @@ export default function App() {
   );
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
 
-  // In-memory Auth Session
+  // In-memory Auth Session (backed by Better Auth cookies + Bearer token)
   const [authToken, setAuthToken] = useState<string | null>(null);
   const [currentUser, setCurrentUser] = useState<AccountUser | null>(null);
+  const [googleAuthEnabled, setGoogleAuthEnabled] = useState<boolean>(false);
 
   // Domain Data State
   const [helpRequests, setHelpRequests] = useState<HelpRequest[]>(initialData.helpRequests);
@@ -117,6 +142,7 @@ export default function App() {
   const [isPlatformSupportOpen, setIsPlatformSupportOpen] = useState(false);
   const [isSupportPointModalOpen, setIsSupportPointModalOpen] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [isCookieSettingsOpen, setIsCookieSettingsOpen] = useState(false);
   const [creatorModalTab, setCreatorModalTab] = useState<'campaign' | 'group' | null>(null);
   const [pendingCreatorTab, setPendingCreatorTab] = useState<'campaign' | 'group' | null>(null);
   const [selectedCampaignId, setSelectedCampaignId] = useState<string | undefined>(undefined);
@@ -148,13 +174,15 @@ export default function App() {
     (tab: string) => {
       setActiveTab(tab);
       setActiveLegalDoc(null);
-      if (tab === 'admin') {
-        syncUrlPath('/admin');
-      } else if (tab === 'org-panel') {
-        syncUrlPath('/painel-organizacao');
-      } else {
-        syncUrlPath('/');
-      }
+      const pathByTab: Record<string, string> = {
+        admin: '/admin',
+        'org-panel': '/painel-organizacao',
+        points: '/pontos',
+        campaigns: '/campanhas',
+        volunteers: '/voluntarios',
+        impact: '/impacto',
+      };
+      syncUrlPath(pathByTab[tab] || '/');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
     [syncUrlPath]
@@ -195,6 +223,7 @@ export default function App() {
       if (config.mapboxToken) {
         setMapboxToken(config.mapboxToken);
       }
+      setGoogleAuthEnabled(Boolean(config.googleAuthEnabled));
       setHelpRequests(data.helpRequests);
       setOrganizations(data.organizations);
       setDistributionPoints(data.distributionPoints);
@@ -225,6 +254,38 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [syncFromBackend]);
 
+  // Restore active Better Auth cookie session on initial load (e.g. after reload or OAuth callback)
+  useEffect(() => {
+    let active = true;
+    mapaJudaApi
+      .getAuthStatus(null)
+      .then((status) => {
+        if (!active) return;
+        if (typeof status.googleAuthEnabled === 'boolean') {
+          setGoogleAuthEnabled(status.googleAuthEnabled);
+        }
+        if (status.user) {
+          setCurrentUser(status.user);
+          if (status.token) {
+            setAuthToken(status.token);
+            setBetterAuthToken(status.token);
+          }
+        }
+      })
+      .catch(() => {
+        // No active session
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Synchronize document title, canonical URL, OpenGraph, and robots noindex per view
+  useEffect(() => {
+    const seoKey = activeLegalDoc || activeTab;
+    syncDocumentSeo(seoKey);
+  }, [activeTab, activeLegalDoc]);
+
   // Anonymous visit & navigation analytics (Privacy-by-Design: no PII, random session ID only)
   useEffect(() => {
     if (activeTab === 'admin') return;
@@ -232,6 +293,7 @@ export default function App() {
     mapaJudaApi.trackVisit(activeTab, 'page_view', visitorId).catch(() => {
       // Non-blocking telemetry
     });
+    trackConversionEvent('page_view', { page: activeTab });
   }, [activeTab]);
 
   const resolvedPageTexts = useMemo<PageTextsConfig>(
@@ -292,6 +354,7 @@ export default function App() {
 
   const handleAuthenticated = (token: string, user: AccountUser) => {
     setAuthToken(token);
+    setBetterAuthToken(token);
     setCurrentUser(user);
     showToast(`Bem-vindo(a), ${user.organizationName || user.name}!`);
     if (pendingCreatorTab) {
@@ -309,13 +372,15 @@ export default function App() {
 
   const handleLogout = async () => {
     try {
-      if (authToken) {
-        await mapaJudaApi.logout(authToken);
-      }
+      await Promise.allSettled([
+        mapaJudaApi.logout(authToken),
+        authClient.signOut({}),
+      ]);
     } catch {
       // Ignore network errors on logout
     }
     setAuthToken(null);
+    setBetterAuthToken(null);
     setCurrentUser(null);
     if (activeTab === 'admin' || activeTab === 'org-panel') {
       navigateTab('map');
@@ -331,6 +396,11 @@ export default function App() {
       const createdReq = res.request;
       const pinCode = res.trackingCode || res.request.trackingCode;
       setHelpRequests((prev) => [createdReq, ...prev.filter((r) => r.id !== createdReq.id)]);
+      trackConversionEvent(
+        'help_request_submitted',
+        { category: createdReq.category, province: createdReq.province },
+        `req:${createdReq.id}`
+      );
       showToast(
         `Pedido de ajuda publicado no mapa com privacidade (~600m).${pinCode ? ` PIN: ${pinCode}` : ''}`
       );
@@ -367,6 +437,11 @@ export default function App() {
     try {
       const { point } = await mapaJudaApi.createSupportPoint(payload);
       setDistributionPoints((prev) => [point, ...prev.filter((p) => p.id !== point.id)]);
+      trackConversionEvent(
+        'support_point_created',
+        { category: point.category, province: point.province },
+        `pt:${point.id}`
+      );
       showToast(`Ponto de apoio "${point.name}" publicado no MapaJuda.`);
       syncFromBackend();
     } catch {
@@ -377,6 +452,9 @@ export default function App() {
   const handleDonationComplete = async (donation: Partial<Donation>) => {
     try {
       await mapaJudaApi.createDonation(donation);
+      trackConversionEvent('donation_completed', {
+        donationType: donation.type || 'financial',
+      });
       showToast('Doação registada com sucesso! Obrigado pela solidariedade.');
       syncFromBackend();
     } catch {
@@ -424,6 +502,7 @@ export default function App() {
   const handleRegisterVolunteer = async (vol: Partial<Volunteer>) => {
     try {
       await mapaJudaApi.registerVolunteer(vol);
+      trackConversionEvent('volunteer_registered', { province: vol.province || 'Angola' });
       showToast('Inscrição como voluntário concluída com sucesso!');
       syncFromBackend();
     } catch {
@@ -471,13 +550,22 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex flex-col font-sans">
+      {/* WCAG 2.2 AA Skip Navigation Link */}
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:px-4 focus:py-2 focus:rounded-xl focus:bg-blue-700 focus:text-white focus:text-xs focus:font-bold focus:shadow-lg"
+      >
+        Saltar para o conteúdo principal
+      </a>
+
       {/* Clean Toast Notification */}
       {toastMessage && (
         <div
           role="status"
+          aria-live="polite"
           className="fixed bottom-5 right-5 z-50 max-w-md bg-slate-950 text-white px-4 py-3 rounded-xl shadow-lg border border-slate-800 flex items-center gap-3 text-xs sm:text-sm"
         >
-          <CheckCircle2 className="w-4 h-4 text-blue-400 shrink-0" />
+          <CheckCircle2 className="w-4 h-4 text-blue-400 shrink-0" aria-hidden="true" />
           <span className="font-medium leading-snug">{toastMessage}</span>
           <button
             type="button"
@@ -509,7 +597,7 @@ export default function App() {
       )}
 
       {/* Main Content */}
-      <main className="flex-1">
+      <main id="main-content" tabIndex={-1} className="flex-1 focus:outline-none">
         {activeTab !== 'admin' && (
           <AdminInlineBroadcasts
             broadcasts={broadcasts}
@@ -596,86 +684,94 @@ export default function App() {
           </>
         )}
 
-        {activeTab === 'points' && (
-          <DistributionPointsView
-            distributionPoints={distributionPoints}
-            sectionTitle={resolvedPageTexts.pointsSectionTitle}
-            sectionSubtitle={resolvedPageTexts.pointsSectionSubtitle}
-            onOpenMapLocation={(point) => {
-              setFocusedPoint(point);
-              scrollToMapSection('points');
-            }}
-            onOpenSupportPointModal={() => setIsSupportPointModalOpen(true)}
-          />
-        )}
+        <Suspense
+          fallback={
+            <div className="max-w-5xl mx-auto px-4 py-16 text-center text-sm text-slate-500">
+              A carregar secção...
+            </div>
+          }
+        >
+          {activeTab === 'points' && (
+            <DistributionPointsView
+              distributionPoints={distributionPoints}
+              sectionTitle={resolvedPageTexts.pointsSectionTitle}
+              sectionSubtitle={resolvedPageTexts.pointsSectionSubtitle}
+              onOpenMapLocation={(point) => {
+                setFocusedPoint(point);
+                scrollToMapSection('points');
+              }}
+              onOpenSupportPointModal={() => setIsSupportPointModalOpen(true)}
+            />
+          )}
 
-        {activeTab === 'campaigns' && (
-          <CampaignsView
-            campaigns={campaigns}
-            helpGroups={helpGroups}
-            currentUser={currentUser}
-            sectionTitle={resolvedPageTexts.campaignsSectionTitle}
-            sectionSubtitle={resolvedPageTexts.campaignsSectionSubtitle}
-            onOpenDonationModal={(campaignId) => {
-              setSelectedCampaignId(campaignId);
-              setIsDonationModalOpen(true);
-            }}
-            onOpenVolunteerArea={() => navigateTab('volunteers')}
-            onOpenAuthModal={() => setIsAuthModalOpen(true)}
-            onLogout={handleLogout}
-            onOpenCreatorModal={handleOpenCreatorModal}
-            onJoinHelpGroup={handleJoinHelpGroup}
-            currentCurrency="AOA"
-          />
-        )}
+          {activeTab === 'campaigns' && (
+            <CampaignsView
+              campaigns={campaigns}
+              helpGroups={helpGroups}
+              currentUser={currentUser}
+              sectionTitle={resolvedPageTexts.campaignsSectionTitle}
+              sectionSubtitle={resolvedPageTexts.campaignsSectionSubtitle}
+              onOpenDonationModal={(campaignId) => {
+                setSelectedCampaignId(campaignId);
+                setIsDonationModalOpen(true);
+              }}
+              onOpenVolunteerArea={() => navigateTab('volunteers')}
+              onOpenAuthModal={() => setIsAuthModalOpen(true)}
+              onLogout={handleLogout}
+              onOpenCreatorModal={handleOpenCreatorModal}
+              onJoinHelpGroup={handleJoinHelpGroup}
+              currentCurrency="AOA"
+            />
+          )}
 
-        {activeTab === 'volunteers' && (
-          <VolunteerArea
-            volunteers={volunteers}
-            volunteerTasks={tasks}
-            sectionTitle={resolvedPageTexts.volunteersSectionTitle}
-            sectionSubtitle={resolvedPageTexts.volunteersSectionSubtitle}
-            onRegisterVolunteer={handleRegisterVolunteer}
-            onApplyTask={handleApplyTask}
-          />
-        )}
+          {activeTab === 'volunteers' && (
+            <VolunteerArea
+              volunteers={volunteers}
+              volunteerTasks={tasks}
+              sectionTitle={resolvedPageTexts.volunteersSectionTitle}
+              sectionSubtitle={resolvedPageTexts.volunteersSectionSubtitle}
+              onRegisterVolunteer={handleRegisterVolunteer}
+              onApplyTask={handleApplyTask}
+            />
+          )}
 
-        {activeTab === 'impact' && (
-          <ImpactView
-            metrics={metrics}
-            organizations={organizations}
-            helpRequests={helpRequests}
-            sectionTitle={resolvedPageTexts.impactSectionTitle}
-            sectionSubtitle={resolvedPageTexts.impactSectionSubtitle}
-            currentCurrency="AOA"
-          />
-        )}
+          {activeTab === 'impact' && (
+            <ImpactView
+              metrics={metrics}
+              organizations={organizations}
+              helpRequests={helpRequests}
+              sectionTitle={resolvedPageTexts.impactSectionTitle}
+              sectionSubtitle={resolvedPageTexts.impactSectionSubtitle}
+              currentCurrency="AOA"
+            />
+          )}
 
-        {activeTab === 'org-panel' && (
-          <OrganizationPanelView
-            authToken={authToken}
-            currentUser={currentUser}
-            helpRequests={helpRequests}
-            campaigns={campaigns}
-            onOpenAuthModal={() => setIsAuthModalOpen(true)}
-            onOpenCreateCampaign={() => handleOpenCreatorModal('campaign')}
-            onUserUpdated={(updatedUser) => setCurrentUser(updatedUser)}
-            onDataChanged={syncFromBackend}
-            onLogout={handleLogout}
-            onBackToSite={() => navigateTab('map')}
-          />
-        )}
+          {activeTab === 'org-panel' && (
+            <OrganizationPanelView
+              authToken={authToken}
+              currentUser={currentUser}
+              helpRequests={helpRequests}
+              campaigns={campaigns}
+              onOpenAuthModal={() => setIsAuthModalOpen(true)}
+              onOpenCreateCampaign={() => handleOpenCreatorModal('campaign')}
+              onUserUpdated={(updatedUser) => setCurrentUser(updatedUser)}
+              onDataChanged={syncFromBackend}
+              onLogout={handleLogout}
+              onBackToSite={() => navigateTab('map')}
+            />
+          )}
 
-        {activeTab === 'admin' && (
-          <AdminPanelView
-            authToken={authToken}
-            currentUser={currentUser}
-            onAdminAuthenticated={handleAuthenticated}
-            onLogout={handleLogout}
-            onBackToSite={() => navigateTab('map')}
-            onDataChanged={syncFromBackend}
-          />
-        )}
+          {activeTab === 'admin' && (
+            <AdminPanelView
+              authToken={authToken}
+              currentUser={currentUser}
+              onAdminAuthenticated={handleAuthenticated}
+              onLogout={handleLogout}
+              onBackToSite={() => navigateTab('map')}
+              onDataChanged={syncFromBackend}
+            />
+          )}
+        </Suspense>
       </main>
 
       {/* Live Admin Broadcast Popups & Floating Notifications (public views only) */}
@@ -749,6 +845,7 @@ export default function App() {
 
       <AuthModal
         isOpen={isAuthModalOpen}
+        googleAuthEnabled={googleAuthEnabled}
         onClose={() => {
           setIsAuthModalOpen(false);
           setPendingCreatorTab(null);
@@ -840,12 +937,14 @@ export default function App() {
             </div>
 
             <div className="flex flex-wrap items-center justify-center gap-2.5">
+              <PWAInstallButton />
+
               <button
                 type="button"
                 onClick={() => setIsPlatformSupportOpen(true)}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-900 border border-blue-200 font-semibold transition-colors cursor-pointer"
               >
-                <Heart className="w-3.5 h-3.5 text-blue-700" />
+                <Heart className="w-3.5 h-3.5 text-blue-700" aria-hidden="true" />
                 <span>Apoiar a Plataforma</span>
               </button>
 
@@ -859,7 +958,7 @@ export default function App() {
                       : 'bg-blue-50 hover:bg-blue-100 text-blue-900 border border-blue-200'
                   }`}
                 >
-                  <Building2 className="w-3.5 h-3.5" />
+                  <Building2 className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Painel: {currentUser.organizationName || currentUser.name}</span>
                 </button>
               ) : (
@@ -868,7 +967,7 @@ export default function App() {
                   onClick={() => setIsAuthModalOpen(true)}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-semibold transition-colors cursor-pointer"
                 >
-                  <LogIn className="w-3.5 h-3.5 text-blue-700" />
+                  <LogIn className="w-3.5 h-3.5 text-blue-700" aria-hidden="true" />
                   <span>ONG / Empresa / Governo</span>
                 </button>
               )}
@@ -906,7 +1005,7 @@ export default function App() {
 
           <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3">
             <span className="inline-flex items-center gap-1.5 text-slate-600 text-center sm:text-left">
-              <ShieldCheck className="w-4 h-4 text-blue-700 shrink-0" />
+              <ShieldCheck className="w-4 h-4 text-blue-700 shrink-0" aria-hidden="true" />
               <span>
                 Plataforma gratuita de ajuda social e solidariedade comunitária em todas as 18 províncias de Angola
               </span>
@@ -918,7 +1017,7 @@ export default function App() {
                 onClick={() => openLegalDoc('privacy')}
                 className="inline-flex items-center gap-1 text-slate-600 hover:text-slate-950 font-medium cursor-pointer"
               >
-                <Scale className="w-3.5 h-3.5 text-blue-700" />
+                <Scale className="w-3.5 h-3.5 text-blue-700" aria-hidden="true" />
                 <span>Privacidade e Anonimato (Lei n.º 22/11)</span>
               </button>
               <button
@@ -926,8 +1025,16 @@ export default function App() {
                 onClick={() => openLegalDoc('terms')}
                 className="inline-flex items-center gap-1 text-slate-600 hover:text-slate-950 font-medium cursor-pointer"
               >
-                <FileText className="w-3.5 h-3.5 text-slate-500" />
+                <FileText className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
                 <span>Termos de Uso</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsCookieSettingsOpen(true)}
+                className="inline-flex items-center gap-1 text-slate-600 hover:text-slate-950 font-medium cursor-pointer"
+              >
+                <Cookie className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+                <span>Cookies</span>
               </button>
             </div>
           </div>
@@ -938,6 +1045,13 @@ export default function App() {
           )}
         </div>
       </footer>
+
+      <OfflineIndicator />
+      <CookieConsentBanner
+        externalOpen={isCookieSettingsOpen}
+        onExternalClose={() => setIsCookieSettingsOpen(false)}
+        onOpenPrivacyPolicy={() => openLegalDoc('privacy')}
+      />
     </div>
   );
 }

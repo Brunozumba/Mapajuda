@@ -51,12 +51,17 @@ export interface PublicMapConfig {
   defaultCenter: { lat: number; lng: number };
   mapboxToken: string;
   hasMapboxToken: boolean;
+  authEngine?: string;
+  googleAuthEnabled?: boolean;
   databaseEngine: string;
 }
 
 export interface AuthStatusPayload {
   adminConfigured: boolean;
   envAdminActive: boolean;
+  authEngine?: string;
+  googleAuthEnabled?: boolean;
+  token?: string | null;
   user: AccountUser | null;
 }
 
@@ -90,6 +95,7 @@ async function requestJson<T>(
     headers.Authorization = `Bearer ${authToken}`;
   }
   const res = await fetch(`${API_BASE}${path}`, {
+    credentials: 'include',
     ...init,
     headers,
   });
@@ -205,6 +211,32 @@ export const mapaJudaApi = {
       method: 'POST',
       body: JSON.stringify({ email, password }),
     });
+  },
+
+  async completeProfile(
+    payload: {
+      name?: string;
+      organizationName?: string;
+      entityType: EntityCategoryType;
+      focusAreas?: SocialCategory[];
+      physicalAddress?: string;
+      hasPhysicalPoint?: boolean;
+      phone?: string;
+      role: Exclude<AccountRole, 'admin'>;
+      province: string;
+      municipality: string;
+      registrationCode?: string;
+    },
+    token?: string | null
+  ) {
+    return requestJson<{ user: AccountUser }>(
+      '/api/auth/complete-profile',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      token
+    );
   },
 
   async logout(token?: string | null) {

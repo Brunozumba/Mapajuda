@@ -3,20 +3,171 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>MapaJuda — Mapa de Apoio Social em Angola</title>
-    <meta name="description" content="MapaJuda conecta famílias, voluntários e organizações em toda Angola para responder a necessidades de alimentação, água, saúde, habitação, educação e apoio social." />
-    <meta property="og:title" content="MapaJuda — Mapa de Apoio Social em Angola" />
-    <meta property="og:description" content="Encontre apoio perto de si ou ajude uma família em Angola. Plataforma aberta para todos os problemas sociais." />
+    <title>MapaJuda Angola — Mapa de Ajuda Social e Solidariedade</title>
+    <meta
+      name="description"
+      content="Peça apoio anónimo ou ajude famílias em Angola. Mapa em tempo real de alimentação, água, saúde, habitação, educação e apoio comunitário nas 18 províncias."
+    />
+    <meta
+      name="robots"
+      content="index, follow, max-image-preview:large, max-snippet:-1"
+    />
+    <meta name="author" content="MapaJuda Angola" />
+    <meta name="theme-color" content="#1D4ED8" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="MapaJuda" />
+
+    <!-- International / Regional SEO (Angola & Lusofonia) -->
+    <link rel="canonical" href="https://mapajuda.ao/" />
+    <link rel="alternate" hreflang="pt-AO" href="https://mapajuda.ao/" />
+    <link rel="alternate" hreflang="pt-PT" href="https://mapajuda.ao/" />
+    <link rel="alternate" hreflang="x-default" href="https://mapajuda.ao/" />
+
+    <!-- Open Graph (Facebook, WhatsApp, LinkedIn) -->
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="MapaJuda Angola" />
+    <meta property="og:locale" content="pt_AO" />
+    <meta property="og:locale:alternate" content="pt_PT" />
+    <meta property="og:url" content="https://mapajuda.ao/" />
+    <meta
+      property="og:title"
+      content="MapaJuda Angola — Mapa de Ajuda Social e Solidariedade"
+    />
+    <meta
+      property="og:description"
+      content="Encontre apoio perto de si ou ajude uma família em Angola. Plataforma gratuita de ajuda social nas 18 províncias com privacidade garantida."
+    />
+    <meta property="og:image" content="/og-share.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="MapaJuda Angola — Mapa Nacional de Ajuda Social e Solidariedade"
+    />
+
+    <!-- Twitter / X Card -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="theme-color" content="#F8FAFC" />
+    <meta
+      name="twitter:title"
+      content="MapaJuda Angola — Mapa de Ajuda Social e Solidariedade"
+    />
+    <meta
+      name="twitter:description"
+      content="Peça apoio gratuito e anónimo ou ajude famílias nas 18 províncias de Angola através do MapaJuda."
+    />
+    <meta name="twitter:image" content="/og-share.png" />
+
+    <!-- Icons & PWA Manifest -->
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/manifest.json" />
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+    <!-- Critical Font Preconnects -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+
+    <!-- Structured Data (Schema.org JSON-LD: Organization, WebSite, WebApplication, FAQPage) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "https://mapajuda.ao/#organization",
+            "name": "MapaJuda Angola",
+            "url": "https://mapajuda.ao/",
+            "logo": "https://mapajuda.ao/pwa-512x512.png",
+            "description": "Plataforma cívica gratuita que liga famílias em vulnerabilidade, voluntários, ONG, associações comunitárias, empresas e instituições em todas as 18 províncias de Angola.",
+            "areaServed": {
+              "@type": "Country",
+              "name": "Angola"
+            }
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://mapajuda.ao/#website",
+            "name": "MapaJuda Angola",
+            "url": "https://mapajuda.ao/",
+            "inLanguage": "pt-AO",
+            "publisher": {
+              "@id": "https://mapajuda.ao/#organization"
+            }
+          },
+          {
+            "@type": "WebApplication",
+            "@id": "https://mapajuda.ao/#webapp",
+            "name": "MapaJuda Angola",
+            "url": "https://mapajuda.ao/",
+            "applicationCategory": "SocialNetworkingApplication",
+            "operatingSystem": "All",
+            "inLanguage": "pt-AO",
+            "description": "Mapa interativo nacional de ajuda social em Angola para pedidos anónimos de alimentação, água, energia, saúde, habitação, educação, emprego e apoio a vulneráveis.",
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "AOA"
+            }
+          },
+          {
+            "@type": "FAQPage",
+            "@id": "https://mapajuda.ao/#faq",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Preciso de criar conta para pedir ajuda no MapaJuda?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Não. Cidadãos e famílias podem pedir ajuda de forma gratuita e anónima sem criar conta. Apenas ONG, associações, empresas e entidades parceiras utilizam conta institucional."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "A minha morada exata fica visível no mapa público?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Não. Por privacidade (Lei n.º 22/11 de Angola), o MapaJuda aplica uma aproximação geográfica de cerca de 600 metros nos pedidos de ajuda e protege o contacto telefónico."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Em que províncias de Angola o MapaJuda funciona?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "O MapaJuda cobre todas as 18 províncias de Angola, incluindo Luanda, Benguela, Huambo, Huíla, Cabinda, Bié, Uíge, Malanje, Cunene, Namibe, Moxico e restantes municípios."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    </script>
   </head>
   <body class="font-sans antialiased bg-[#F8FAFC] text-slate-900 selection:bg-blue-100 selection:text-blue-950">
     <div id="root"></div>
+    <noscript>
+      <main style="max-width: 760px; margin: 2rem auto; padding: 1.5rem; font-family: system-ui, sans-serif; color: #0f172a;">
+        <h1>MapaJuda Angola — Mapa Nacional de Ajuda Social e Solidariedade</h1>
+        <p>
+          O MapaJuda é uma plataforma cívica gratuita que conecta famílias em situação de vulnerabilidade,
+          voluntários, ONG, associações comunitárias, empresas e instituições em todas as 18 províncias de Angola.
+        </p>
+        <h2>Áreas de Apoio Social</h2>
+        <ul>
+          <li>Alimentação e cestas básicas</li>
+          <li>Água potável e energia doméstica</li>
+          <li>Saúde, medicamentos e clínicas móveis</li>
+          <li>Habitação e abrigo de emergência</li>
+          <li>Educação, emprego e proteção de grupos vulneráveis</li>
+        </ul>
+        <p>Active o JavaScript no seu navegador para explorar o mapa interativo em tempo real.</p>
+      </main>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
