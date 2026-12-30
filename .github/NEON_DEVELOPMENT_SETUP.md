@@ -22,7 +22,13 @@ The PR branch workflow intentionally does **not** use the production Neon API ke
 
 The workflow uses the development project ID directly and only the `NEON_DEV_API_KEY` secret. Do not reuse the existing `NEON_API_KEY` secret: it may have broader account or organization access.
 
+The GitHub Actions integration cannot create this project-scoped credential on your behalf in this repository. The available GitHub connection does not expose a repository-secret write operation, and the Neon connection does not expose API-key creation. The key must be created in the Neon Console and saved as a GitHub Actions Secret. Never paste the key into a chat, commit, issue, or workflow file.
+
 Project-scoped API keys require Neon organization Admin permission. If the Project-scoped option is unavailable, stop and do not substitute a broad personal or organization key.
+
+## Database bootstrap and verification
+
+The application backend automatically creates `mapajuda_app_state` with an idempotent `CREATE TABLE IF NOT EXISTS` when it first connects to Neon. The Development project was independently checked with a real insert, read, and delete test; the test row was removed afterwards. The Production project was not modified. Before the first public Production use, configure its `NEON_DATABASE_URL`/`DATABASE_URL` in the actual hosting environment and verify the health and persistence flow there.
 
 ## Lifecycle
 
