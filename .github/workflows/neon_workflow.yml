@@ -1,4 +1,4 @@
-name: Neon Branch per Pull Request
+name: Neon Development Branch per Pull Request
 
 on:
   pull_request:
@@ -8,12 +8,12 @@ on:
       - synchronize
       - closed
 
-# Prevent create/delete races for the same pull request.
+# Serialize lifecycle operations for each PR; never cancel a create/delete in progress.
 concurrency:
-  group: neon-pr-${{ github.event.pull_request.number }}
+  group: neon-development-pr-${{ github.event.pull_request.number }}
   cancel-in-progress: false
 
-# Neon actions authenticate directly with the Neon API key.
+# Neon API access is restricted by a project-scoped key stored in GitHub Secrets.
 permissions: {}
 
 jobs:
@@ -31,7 +31,7 @@ jobs:
         uses: tj-actions/branch-names@v9
 
   create-neon-branch:
-    name: Create isolated Neon preview branch
+    name: Create isolated Neon development preview branch
     needs: setup
     if: >-
       needs.setup.result == 'success' &&
@@ -41,15 +41,24 @@ jobs:
        github.event.action == 'synchronize')
     runs-on: ubuntu-latest
     steps:
+      - name: Verify development-only Neon credential
+        env:
+          NEON_DEV_API_KEY: ${{ secrets.NEON_DEV_API_KEY }}
+        run: |
+          if [ -z "$NEON_DEV_API_KEY" ]; then
+            echo "::error::Missing NEON_DEV_API_KEY. Configure a project-scoped key for MapaAjuda-Development in GitHub Actions Secrets."
+            exit 1
+          fi
+
       - name: Create Neon branch for this PR
         uses: neondatabase/create-branch-action@v6
         with:
-          project_id: ${{ vars.NEON_PROJECT_ID }}
+          project_id: summer-union-33195848
           branch_name: preview/pr-${{ github.event.pull_request.number }}-${{ needs.setup.outputs.branch }}
-          api_key: ${{ secrets.NEON_API_KEY }}
+          api_key: ${{ secrets.NEON_DEV_API_KEY }}
 
   delete-neon-branch:
-    name: Delete isolated Neon preview branch
+    name: Delete isolated Neon development preview branch
     needs: setup
     if: >-
       needs.setup.result == 'success' &&
@@ -57,9 +66,18 @@ jobs:
       github.event.action == 'closed'
     runs-on: ubuntu-latest
     steps:
+      - name: Verify development-only Neon credential
+        env:
+          NEON_DEV_API_KEY: ${{ secrets.NEON_DEV_API_KEY }}
+        run: |
+          if [ -z "$NEON_DEV_API_KEY" ]; then
+            echo "::error::Missing NEON_DEV_API_KEY. Configure a project-scoped key for MapaAjuda-Development in GitHub Actions Secrets."
+            exit 1
+          fi
+
       - name: Delete Neon branch for this PR
         uses: neondatabase/delete-branch-action@v3
         with:
-          project_id: ${{ vars.NEON_PROJECT_ID }}
+          project_id: summer-union-33195848
           branch: preview/pr-${{ github.event.pull_request.number }}-${{ needs.setup.outputs.branch }}
-          api_key: ${{ secrets.NEON_API_KEY }}
+          api_key: ${{ secrets.NEON_DEV_API_KEY }}
