@@ -1,1 +1,2 @@
-Temporary marker used to validate the Neon GitHub Actions pull-request branch lifecycle. This file must not be merged into main.
+Temporary marker for Neon PR lifecycle validation.
+Second commit to exercise the synchronize event. This file must not be merged into main.
