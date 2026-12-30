@@ -25,16 +25,16 @@ import type {
   VisitAnalyticsSummary,
   SocialCategory,
   UrgencyLevel,
-} from '../types';
+} from '../types/index.ts';
 import {
   createInitialSeedData,
   type MapaJudaDatabaseState,
   type StoredAccount,
   type StoredStaffMember,
-} from './seedData';
-import { DEFAULT_PAGE_TEXTS } from '../services/pageTextDefaults';
-import { REGIONS_ANGOLA } from '../services/territory';
-import { randomId, type RuntimeEnv } from './edgeAuth';
+} from './seedData.ts';
+import { DEFAULT_PAGE_TEXTS } from '../services/pageTextDefaults.ts';
+import { REGIONS_ANGOLA } from '../services/territory.ts';
+import { randomId, type RuntimeEnv } from './edgeAuth.ts';
 
 export interface LocalPersistenceHooks {
   load: () => Promise<Partial<MapaJudaDatabaseState> | null>;

@@ -1,4 +1,4 @@
-import type { AccountRole } from '../types';
+import type { AccountRole } from '../types/index.ts';
 
 export interface RuntimeEnv {
   NEON_DATABASE_URL?: string;

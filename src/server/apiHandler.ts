@@ -21,12 +21,12 @@ import type {
   StaffPermission,
   UrgencyLevel,
   Volunteer,
-} from '../types';
-import { REGIONS_ANGOLA } from '../services/territory';
+} from '../types/index.ts';
+import { REGIONS_ANGOLA } from '../services/territory.ts';
 import {
   ALL_STAFF_PERMISSIONS,
   DEFAULT_PAGE_TEXTS,
-} from '../services/pageTextDefaults';
+} from '../services/pageTextDefaults.ts';
 import {
   constantTimeStringEqual,
   extractBearerToken,
@@ -40,7 +40,7 @@ import {
   verifySessionToken,
   type RuntimeEnv,
   type SessionPayload,
-} from './edgeAuth';
+} from './edgeAuth.ts';
 import {
   handleBetterAuthRequest,
   isGoogleAuthConfigured,
@@ -48,8 +48,8 @@ import {
   signInEmailWithBetterAuth,
   signOutWithBetterAuth,
   signUpEmailWithBetterAuth,
-} from './betterAuth';
-import { API_SECURITY_HEADERS } from './securityHeaders';
+} from './betterAuth.ts';
+import { API_SECURITY_HEADERS } from './securityHeaders.ts';
 import {
   addAuditLogEdge,
   addBroadcastAdminEdge,
@@ -100,7 +100,7 @@ import {
   updateSiteConfigAdminEdge,
   updateStaffMemberAdminEdge,
   updateSupportPointAdminEdge,
-} from './edgeDb';
+} from './edgeDb.ts';
 
 const VALID_CATEGORIES = new Set<SocialCategory>([
   'alimentacao',

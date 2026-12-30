@@ -1,4 +1,4 @@
-import { Country, Region, Municipality } from '../types';
+import type { Country, Region, Municipality } from '../types/index.ts';
 
 export const COUNTRIES: Country[] = [
   {

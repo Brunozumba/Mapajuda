@@ -14,7 +14,7 @@ import type {
   AdminBroadcast,
   StaffMember,
   VisitAnalyticsSummary,
-} from '../types';
+} from '../types/index.ts';
 import {
   DEFAULT_LEGAL_UPDATED,
   DEFAULT_PRIVACY_POLICY_TEXT,

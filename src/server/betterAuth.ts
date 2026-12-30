@@ -2,8 +2,8 @@ import { betterAuth } from 'better-auth';
 import { bearer } from 'better-auth/plugins';
 import { memoryAdapter } from 'better-auth/adapters/memory';
 import { neon, Pool } from '@neondatabase/serverless';
-import { getSessionSecret, type RuntimeEnv } from './edgeAuth';
-import { getNeonUrl } from './edgeDb';
+import { getSessionSecret, type RuntimeEnv } from './edgeAuth.ts';
+import { getNeonUrl } from './edgeDb.ts';
 
 export interface LocalBetterAuthStore {
   [key: string]: Array<Record<string, unknown>>;

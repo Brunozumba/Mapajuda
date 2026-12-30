@@ -1,4 +1,4 @@
-import type { PageTextsConfig, StaffAccessLevel, StaffPermission } from '../types';
+import type { PageTextsConfig, StaffAccessLevel, StaffPermission } from '../types/index.ts';
 
 export const DEFAULT_PAGE_TEXTS: PageTextsConfig = {
   homeHeroBadge: 'Plataforma de Ajuda Social · 18 Províncias de Angola',
