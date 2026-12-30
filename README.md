@@ -79,20 +79,18 @@ npm run build
 
 ---
 
-## 🔐 Configuração Supabase & Base de Dados
+## 🔐 Base de dados Neon PostgreSQL
 
-O ficheiro `schema.sql` contém a estrutura normalizada completa:
-- Tabelas de território (`countries`, `regions`, `municipalities`, `localities`)
-- Tabelas operacionais (`help_requests`, `organizations`, `food_surplus`, `distribution_points`, `campaigns`, `donations`, `volunteers`, `volunteer_tasks`)
-- RLS Policies rigorosas protegendo telefones e moradas de beneficiários
-- Índices espaciais GiST e função PostGIS `find_nearby_organizations`
+O backend actual utiliza Neon PostgreSQL através de `@neondatabase/serverless`. A persistência operacional da aplicação é guardada em `mapajuda_app_state` (JSONB), criada automaticamente pelo backend quando `NEON_DATABASE_URL` ou `DATABASE_URL` está configurada. A estrutura relacional documentada em `schema.sql` é uma referência legada e não deve ser confundida com o esquema que a aplicação inicializa actualmente.
 
-Para configurar com o Supabase:
-1. Crie um projeto no Supabase.
-2. Ative a extensão PostGIS no SQL Editor.
-3. Cole e execute o conteúdo de `schema.sql`.
-4. Adicione as variáveis de ambiente no seu ficheiro `.env`:
-   ```env
-   VITE_SUPABASE_URL=https://your-project.supabase.co
-   VITE_SUPABASE_ANON_KEY=your-anon-key
-   ```
+### Ambientes separados
+
+- **Production** — projecto Neon `Mapajuda` (`cold-voice-77058281`): reservado aos dados reais.
+- **Development** — projecto Neon `MapaAjuda-Development` (`summer-union-33195848`): testes e desenvolvimento.
+- O workflow de Pull Requests cria branches temporárias apenas no projecto Development. Nunca utiliza o identificador nem as credenciais de Production.
+
+### Variáveis de ambiente
+
+Configura `NEON_DATABASE_URL` (preferencial) ou `DATABASE_URL` com a connection string PostgreSQL do ambiente correspondente. Nunca coloques connection strings, passwords ou API keys no código ou no Git. Consulta `.github/NEON_DEVELOPMENT_SETUP.md` para a configuração segura do GitHub Actions.
+
+**Importante:** não apontar ambientes de teste para Production. O backend tem um fallback local em ficheiro JSON quando não existe uma connection string; esse fallback não deve ser usado como persistência de produção.
