@@ -1,0 +1,37 @@
+# Neon Development environment — GitHub Actions
+
+The MapaAjuda repository uses two separate Neon projects:
+
+| Environment | Neon project | Project ID | Purpose |
+| --- | --- | --- | --- |
+| Production | Mapajuda | `cold-voice-77058281` | Real application data |
+| Development | MapaAjuda-Development | `summer-union-33195848` | PR previews and tests |
+
+## Required GitHub secret
+
+The PR branch workflow intentionally does **not** use the production Neon API key.
+
+1. Open the Neon Console and select the organization that owns MapaAjuda.
+2. Open **Settings → API keys → Create new**.
+3. Choose **Project-scoped** (not Personal or Organization).
+4. Select project **MapaAjuda-Development** (`summer-union-33195848`).
+5. Name the key `github-actions-mapajuda-development`.
+6. Copy the token when Neon displays it. It is shown only once.
+7. Open GitHub repository **Settings → Secrets and variables → Actions → New repository secret**.
+8. Create the secret named `NEON_DEV_API_KEY` and paste the token there.
+
+The workflow uses the development project ID directly and only the `NEON_DEV_API_KEY` secret. Do not reuse the existing `NEON_API_KEY` secret: it may have broader account or organization access.
+
+Project-scoped API keys require Neon organization Admin permission. If the Project-scoped option is unavailable, stop and do not substitute a broad personal or organization key.
+
+## Lifecycle
+
+- Opening/reopening a same-repository PR creates `preview/pr-<number>-<branch>` in the development project.
+- New commits on the PR refresh the same preview branch.
+- Closing the PR deletes only that preview branch.
+- Fork PRs do not receive the Neon credential.
+- The workflow does not run migrations and never targets the production project.
+
+## Free-plan guardrails
+
+The Neon Free plan currently includes up to 100 projects, 10 branches per project, 100 compute-hours per project/month and 1 GB Postgres storage per project. Development preview branches are deleted when their PR closes. Monitor usage and keep the number of open PRs within the branch allowance.
