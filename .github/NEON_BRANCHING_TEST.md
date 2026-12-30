@@ -1,0 +1,1 @@
+Temporary marker used to validate the Neon GitHub Actions pull-request branch lifecycle. This file must not be merged into main.
