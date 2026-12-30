@@ -51,7 +51,7 @@ export const UN_SDGS_ANGOLA: UnSdgItem[] = [
     code: 'ODS 6',
     title: 'Água Potável e Saneamento',
     color: '#26BDE2',
-    angolaImpact: 'Painel dedicado de denúncias de água, roturas, chafarizes avariados e apoio por cisternas.',
+    angolaImpact: 'Apoio solidário com água potável, cisternas comunitárias, filtros e kits de higiene para famílias.',
     linkedCategory: 'agua',
   },
   {
@@ -59,7 +59,7 @@ export const UN_SDGS_ANGOLA: UnSdgItem[] = [
     code: 'ODS 7',
     title: 'Energia Limpa e Acessível',
     color: '#FCC30B',
-    angolaImpact: 'Canal separado de denúncias de luz, cortes elétricos, postes apagados e segurança da rede.',
+    angolaImpact: 'Apoio comunitário com lanternas solares, gás doméstico e soluções de iluminação para famílias e estudantes.',
     linkedCategory: 'energia',
   },
   {
@@ -75,16 +75,8 @@ export const UN_SDGS_ANGOLA: UnSdgItem[] = [
     code: 'ODS 11',
     title: 'Cidades e Comunidades Sustentáveis',
     color: '#FD9D24',
-    angolaImpact: 'Resposta rápida a chuvas, ravinas, habitação de emergência e bairros mais seguros e iluminados.',
+    angolaImpact: 'Resposta rápida a chuvas, ravinas, habitação de emergência e fortalecimento comunitário.',
     linkedCategory: 'habitacao',
-  },
-  {
-    number: 16,
-    code: 'ODS 16',
-    title: 'Paz, Justiça e Instituições Eficazes',
-    color: '#00689D',
-    angolaImpact: 'Denúncias anónimas de segurança pública, integração com o CISP 111 e proteção de vítimas.',
-    linkedCategory: 'seguranca',
   },
   {
     number: 17,

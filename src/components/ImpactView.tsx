@@ -194,11 +194,11 @@ export const ImpactView: React.FC<ImpactViewProps> = ({
               <span>ODS da ONU Cobertos pelo MapaJuda em Angola</span>
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Alinhamento transparente das ações sociais, denúncias de água/luz e segurança pública com a Agenda 2030.
+              Alinhamento transparente das ações de ajuda social e solidariedade comunitária com a Agenda 2030.
             </p>
           </div>
           <span className="text-xs font-semibold text-slate-600 tabular-nums">
-            10 Objetivos Ativos
+            {UN_SDGS_ANGOLA.length} Objetivos Ativos
           </span>
         </div>
 

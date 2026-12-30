@@ -28,7 +28,6 @@ import { getCategoryMeta } from '../../services/categories';
 const PAGE_LABELS: Record<string, string> = {
   home: 'Início',
   map: 'Mapa Interativo',
-  safety: 'Segurança / Água / Luz',
   points: 'Pontos de Apoio',
   campaigns: 'Campanhas & Grupos',
   volunteers: 'Voluntários',

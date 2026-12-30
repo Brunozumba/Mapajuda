@@ -17,6 +17,7 @@
     "@aws-sdk/s3-request-presigner": "^3.1198.0",
     "@convex-dev/better-auth": "^0.13.1",
     "@google/genai": "^2.4.0",
+    "@neondatabase/serverless": "^1.2.2",
     "@tailwindcss/vite": "^4.1.14",
     "@types/leaflet": "^1.9.22",
     "@vitejs/plugin-react": "^5.0.4",

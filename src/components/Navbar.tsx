@@ -9,9 +9,9 @@ interface NavbarProps {
 
 const NAV_ITEMS = [
   { id: 'map', label: 'Mapa' },
-  { id: 'safety', label: 'Denúncias' },
   { id: 'points', label: 'Pontos de Apoio' },
   { id: 'campaigns', label: 'Campanhas' },
+  { id: 'volunteers', label: 'Voluntários' },
   { id: 'impact', label: 'Transparência' },
 ];
 
@@ -102,20 +102,6 @@ export const Navbar: React.FC<NavbarProps> = ({
               </button>
             );
           })}
-          <button
-            type="button"
-            onClick={() => {
-              onTabChange('volunteers');
-              setMobileMenuOpen(false);
-            }}
-            className={`w-full text-left px-3 py-2.5 rounded-xl text-sm font-medium transition-colors cursor-pointer ${
-              activeTab === 'volunteers'
-                ? 'bg-blue-50 text-blue-800 font-semibold'
-                : 'text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            Voluntários
-          </button>
         </nav>
       )}
     </header>

@@ -53,35 +53,6 @@
       "updatedAt": "2026-12-26T21:08:02.540Z"
     },
     {
-      "id": "req-ao-111",
-      "category": "seguranca",
-      "beneficiaryType": "family",
-      "safeDisplayName": "Pedido Protegido #512 — Apoio Familiar",
-      "householdTotal": 3,
-      "childrenCount": 2,
-      "elderlyCount": 0,
-      "urgency": "high",
-      "needs": [
-        "Violência doméstica / proteção familiar",
-        "Orientação jurídica",
-        "Abrigo temporário"
-      ],
-      "notes": "Denúncia confidencial encaminhada para rede de apoio à vítima e mediação com segurança.",
-      "country": "Angola",
-      "province": "Benguela",
-      "municipality": "Benguela",
-      "neighborhood": "Bairro da Graça",
-      "lat": -12.5715,
-      "lng": 13.418,
-      "status": "matched",
-      "matchedOrgId": "org-ao-5",
-      "matchedOrgName": "Balcão Cidadão & Abrigo Luanda",
-      "contactPhoneProtected": "Denúncia Confidencial",
-      "whatsappPublic": "+244924612901",
-      "createdAt": "2026-12-26T14:37:53.702Z",
-      "updatedAt": "2026-12-26T19:37:53.702Z"
-    },
-    {
       "id": "req-5bcbc198",
       "category": "alimentacao",
       "beneficiaryType": "family",
@@ -492,26 +463,6 @@
   ],
   "distributionPoints": [
     {
-      "id": "dp-ao-6",
-      "category": "seguranca",
-      "organizationId": "org-ao-5",
-      "organizationName": "Balcão Cidadão & Abrigo Luanda",
-      "name": "Centro de Apoio à Vítima e Proteção Familiar — Maianga",
-      "addressApprox": "Rua Rainha Ginga / Maianga, atendimento sigiloso",
-      "province": "Luanda",
-      "municipality": "Luanda (Maianga / Ingombota)",
-      "lat": -8.831,
-      "lng": 13.2355,
-      "daysOfWeek": "Segunda a Domingo",
-      "operatingHours": "24 horas (Emergência)",
-      "supportType": "Acolhimento sigiloso, acompanhamento psicológico, encaminhamento policial e SOS Criança",
-      "capacityPerDay": "Atendimento contínuo e gratuito",
-      "isOpenToday": true,
-      "isOpenNow": true,
-      "contactPhone": "113 / 15015",
-      "instructions": "Atendimento totalmente confidencial. Em perigo imediato ligue 113 (Polícia Nacional)."
-    },
-    {
       "id": "dp-ao-1",
       "category": "alimentacao",
       "organizationId": "org-ao-1",
@@ -902,26 +853,6 @@
       "membersCount": 31,
       "status": "active",
       "createdAt": "2026-12-25T17:51:46.556Z"
-    },
-    {
-      "id": "grp-ao-3",
-      "category": "seguranca",
-      "name": "Vizinhos Atentos & Iluminação Comunitária — Benfica",
-      "description": "Coordenação pacífica de moradores para sinalizar postes apagados, acompanhar crianças à escola e encaminhar alertas às autoridades.",
-      "organizerName": "Comissão de Moradores Zona Verde",
-      "organizerRole": "cidadao",
-      "province": "Luanda",
-      "municipality": "Belas",
-      "meetingPoint": "Paragem Zona Verde — Reunião quinzenal",
-      "itemsCollecting": [
-        "Refletores solares",
-        "Apoio comunitário",
-        "Voluntários de bairro"
-      ],
-      "whatsappLink": "https://wa.me/244921884119",
-      "membersCount": 64,
-      "status": "active",
-      "createdAt": "2026-12-26T07:51:46.556Z"
     }
   ],
   "accounts": [
@@ -1069,11 +1000,11 @@
     "byPage": {
       "home": 48,
       "map": 42,
-      "safety": 19,
       "points": 14,
       "campaigns": 11,
       "volunteers": 5,
-      "impact": 4
+      "impact": 4,
+      "safety": 19
     },
     "dailyHistory": [
       {
@@ -1135,8 +1066,6 @@
     "supportEmail": "apoio@mapajuda.ao",
     "announcementBanner": "",
     "autoApproveRequests": true,
-    "allowAnonymousSafetyReports": true,
-    "enableSafetyAlerts": true,
     "maxReportsPerHour": 25,
     "platformSupport": {
       "enabled": true,
@@ -1174,8 +1103,6 @@
       "homeSecondaryCta": "Explorar Mapa Solidário",
       "mapSectionTitle": "Mapa Solidário de Angola",
       "mapSectionSubtitle": "Visualize pedidos ativos, alertas comunitários e pontos de apoio verificados em todas as províncias.",
-      "safetySectionTitle": "Segurança Pública, Água e Energia",
-      "safetySectionSubtitle": "Registe alertas comunitários anónimos sobre falta de água, apagões elétricos ou riscos de segurança no seu bairro.",
       "pointsSectionTitle": "Pontos Oficiais de Apoio e Recolha",
       "pointsSectionSubtitle": "Encontre igrejas, associações, bancos alimentares e centros comunitários abertos perto de si.",
       "campaignsSectionTitle": "Campanhas Solidárias e Grupos de Ajuda",
@@ -1185,8 +1112,12 @@
       "impactSectionTitle": "Transparência e Impacto Social Real",
       "impactSectionSubtitle": "Acompanhe indicadores públicos, casos resolvidos e o alinhamento com os Objetivos de Desenvolvimento Sustentável (ODS).",
       "footerTagline": "Rede aberta de solidariedade, proteção comunitária e transparência cívica para Angola.",
-      "footerDisclaimer": "O MapaJuda é uma ferramenta colaborativa independente. Em emergências imediatas ligue 113 (Polícia), 115 (Bombeiros) ou 112/116 (Emergência Médica)."
-    }
+      "footerDisclaimer": "O MapaJuda é uma ferramenta colaborativa independente. Em emergências imediatas ligue 113 (Polícia), 115 (Bombeiros) ou 112/116 (Emergência Médica).",
+      "safetySectionTitle": "Segurança Pública, Água e Energia",
+      "safetySectionSubtitle": "Registe alertas comunitários anónimos sobre falta de água, apagões elétricos ou riscos de segurança no seu bairro."
+    },
+    "allowAnonymousSafetyReports": true,
+    "enableSafetyAlerts": true
   },
   "adminPasswordHash": null
 }

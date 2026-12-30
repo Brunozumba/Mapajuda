@@ -9,8 +9,7 @@ export const socialCategoryValidator = v.union(
   v.literal('habitacao'),
   v.literal('educacao'),
   v.literal('emprego'),
-  v.literal('vulneraveis'),
-  v.literal('seguranca')
+  v.literal('vulneraveis')
 );
 
 export const urgencyLevelValidator = v.union(
@@ -31,11 +30,7 @@ export const requestStatusValidator = v.union(
   v.literal('rejected')
 );
 
-export const requestKindValidator = v.union(
-  v.literal('help_request'),
-  v.literal('safety_report'),
-  v.literal('utility_report')
-);
+export const requestKindValidator = v.literal('help_request');
 
 export const accountRoleValidator = v.union(
   v.literal('cidadao'),
@@ -221,7 +216,7 @@ export default defineSchema({
     .index('by_province_municipality', ['province', 'municipality']),
 
   // ---------------------------------------------------------------------------
-  // 3. Pedidos de Ajuda, Denúncias, Atribuições e Histórico
+  // 3. Pedidos de Ajuda Social, Atribuições e Histórico
   // ---------------------------------------------------------------------------
   helpRequests: defineTable({
     legacyId: v.optional(v.string()),
@@ -568,7 +563,6 @@ export default defineSchema({
     targetPage: v.union(
       v.literal('all'),
       v.literal('map'),
-      v.literal('safety'),
       v.literal('points'),
       v.literal('campaigns'),
       v.literal('volunteers'),
@@ -595,8 +589,6 @@ export default defineSchema({
     supportEmail: v.string(),
     announcementBanner: v.string(),
     autoApproveRequests: v.boolean(),
-    allowAnonymousSafetyReports: v.boolean(),
-    enableSafetyAlerts: v.boolean(),
     maxReportsPerHour: v.number(),
     legalLastUpdated: v.string(),
     privacyPolicyText: v.string(),

@@ -102,7 +102,6 @@ const VALID_CATEGORIES = new Set<SocialCategory>([
   'educacao',
   'emprego',
   'vulneraveis',
-  'seguranca',
 ]);
 
 const VALID_URGENCIES = new Set<UrgencyLevel>(['low', 'normal', 'high', 'urgent']);
@@ -252,9 +251,6 @@ function pickCampaignImage(category: SocialCategory): string {
   }
   if (category === 'energia' || category === 'agua') {
     return '/src/assets/images/angola_water_energy_utilities_1798322259953.jpg';
-  }
-  if (category === 'seguranca') {
-    return '/src/assets/images/angola_public_safety_community_1798322260152.jpg';
   }
   return '/src/assets/images/angola_food_water_aid_1798319720068.jpg';
 }
@@ -746,7 +742,7 @@ export async function handleApiRequest(request: Request, env: RuntimeEnv): Promi
         : [];
       if (ids.length === 0) {
         return jsonResponse(
-          { error: 'Selecione pelo menos um pedido ou denúncia.' },
+          { error: 'Selecione pelo menos um pedido de ajuda.' },
           400,
           corsHeaders
         );
@@ -1032,14 +1028,6 @@ export async function handleApiRequest(request: Request, env: RuntimeEnv): Promi
         ? (body.category as SocialCategory)
         : 'alimentacao';
 
-      if (category === 'seguranca' && config.enableSafetyAlerts === false) {
-        return jsonResponse(
-          { error: 'O envio de alertas de segurança está temporariamente pausado pela moderação.' },
-          403,
-          corsHeaders
-        );
-      }
-
       const urgency: UrgencyLevel = VALID_URGENCIES.has(body.urgency as UrgencyLevel)
         ? (body.urgency as UrgencyLevel)
         : 'urgent';
@@ -1063,14 +1051,7 @@ export async function handleApiRequest(request: Request, env: RuntimeEnv): Promi
           ? `Contacto opcional registado (${rawPhone.slice(0, 4)}***${rawPhone.slice(-2)})`
           : '100% Anónimo · Mediado pela Rede MapaJuda';
 
-      const defaultTitle =
-        category === 'seguranca'
-          ? `Alerta de Segurança — ${neighborhood}`
-          : category === 'agua'
-          ? `Denúncia de Água — ${neighborhood}`
-          : category === 'energia'
-          ? `Denúncia de Luz — ${neighborhood}`
-          : `Pedido Anónimo — ${neighborhood}`;
+      const defaultTitle = `Pedido de Ajuda — ${neighborhood}`;
 
       const now = new Date().toISOString();
       const newRequest: HelpRequest = {
@@ -2021,7 +2002,6 @@ export async function handleApiRequest(request: Request, env: RuntimeEnv): Promi
         const validPages: BroadcastTargetPage[] = [
           'all',
           'map',
-          'safety',
           'points',
           'campaigns',
           'volunteers',
@@ -2104,7 +2084,6 @@ export async function handleApiRequest(request: Request, env: RuntimeEnv): Promi
           if (
             body.targetPage === 'all' ||
             body.targetPage === 'map' ||
-            body.targetPage === 'safety' ||
             body.targetPage === 'points' ||
             body.targetPage === 'campaigns' ||
             body.targetPage === 'volunteers' ||
@@ -2324,14 +2303,6 @@ export async function handleApiRequest(request: Request, env: RuntimeEnv): Promi
               typeof body.autoApproveRequests === 'boolean'
                 ? body.autoApproveRequests
                 : current.autoApproveRequests,
-            allowAnonymousSafetyReports:
-              typeof body.allowAnonymousSafetyReports === 'boolean'
-                ? body.allowAnonymousSafetyReports
-                : current.allowAnonymousSafetyReports,
-            enableSafetyAlerts:
-              typeof body.enableSafetyAlerts === 'boolean'
-                ? body.enableSafetyAlerts
-                : current.enableSafetyAlerts,
             maxReportsPerHour:
               typeof body.maxReportsPerHour === 'number'
                 ? Math.min(200, Math.max(3, Math.round(body.maxReportsPerHour)))

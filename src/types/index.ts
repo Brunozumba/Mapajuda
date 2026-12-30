@@ -73,7 +73,6 @@ export type BroadcastPlacement = 'top_banner' | 'modal_popup' | 'floating_toast'
 export type BroadcastTargetPage =
   | 'all'
   | 'map'
-  | 'safety'
   | 'points'
   | 'campaigns'
   | 'volunteers'
@@ -104,8 +103,6 @@ export interface PageTextsConfig {
   homeSecondaryCta: string;
   mapSectionTitle: string;
   mapSectionSubtitle: string;
-  safetySectionTitle: string;
-  safetySectionSubtitle: string;
   pointsSectionTitle: string;
   pointsSectionSubtitle: string;
   campaignsSectionTitle: string;
@@ -211,8 +208,6 @@ export interface SiteConfig {
   supportEmail: string;
   announcementBanner?: string;
   autoApproveRequests: boolean;
-  allowAnonymousSafetyReports: boolean;
-  enableSafetyAlerts: boolean;
   maxReportsPerHour: number;
   platformSupport: PlatformSupportConfig;
   legalLastUpdated?: string;
@@ -231,8 +226,7 @@ export type SocialCategory =
   | 'habitacao'
   | 'educacao'
   | 'emprego'
-  | 'vulneraveis'
-  | 'seguranca';
+  | 'vulneraveis';
 
 export interface ImpactMetrics {
   peopleHelped: number;

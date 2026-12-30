@@ -157,21 +157,12 @@ export function getPinColorSpec(item: SelectedMapItem): {
         ariaTitle: req.safeDisplayName,
       };
     }
-    if (req.category === 'seguranca') {
-      return {
-        bgColor: '#DC2626',
-        textColor: '#ffffff',
-        labelLetter: '!',
-        statusTag: 'Alerta de Segurança',
-        ariaTitle: req.safeDisplayName,
-      };
-    }
     if (req.category === 'agua' || req.category === 'energia') {
       return {
-        bgColor: '#7C3AED',
+        bgColor: '#0284C7',
         textColor: '#ffffff',
-        labelLetter: 'S',
-        statusTag: 'Denúncia Pública / Serviços',
+        labelLetter: 'A',
+        statusTag: 'Apoio Social · Água / Energia',
         ariaTitle: req.safeDisplayName,
       };
     }
@@ -1380,18 +1371,6 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
                           </div>
                         </div>
 
-                        {req.category === 'seguranca' && req.status !== 'fulfilled' && (
-                          <div className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-950 flex flex-wrap items-center justify-between gap-2">
-                            <span className="font-bold">Emergência ativa? Ligue já:</span>
-                            <div className="flex flex-wrap items-center gap-2.5 font-bold tabular-nums">
-                              <a href="tel:111" className="underline">111 CISP</a>
-                              <a href="tel:113" className="underline">113 Polícia</a>
-                              <a href="tel:115" className="underline">115 Bombeiros</a>
-                              <a href="tel:112" className="underline">112 Emergência Médica</a>
-                            </div>
-                          </div>
-                        )}
-
                         {req.notes && (
                           <p className="text-sm text-slate-700 leading-relaxed">{req.notes}</p>
                         )}
@@ -1735,7 +1714,7 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
             )}
           </div>
 
-          {/* 6-Color Semantic Map Legend */}
+          {/* Semantic Map Legend */}
           <div className="bg-white rounded-2xl border border-slate-200 px-4 py-3 space-y-2 text-xs text-slate-600">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
               <span className="inline-flex items-center gap-1.5 font-medium text-slate-800">
@@ -1745,14 +1724,6 @@ export const InteractiveMap: React.FC<InteractiveMapProps> = ({
               <span className="inline-flex items-center gap-1.5 font-medium text-slate-800">
                 <span className="w-3 h-3 rounded-full bg-orange-500 inline-block" aria-hidden="true" />
                 Em Atendimento
-              </span>
-              <span className="inline-flex items-center gap-1.5 font-medium text-slate-800">
-                <span className="w-3 h-3 rounded-full bg-red-600 inline-block" aria-hidden="true" />
-                Segurança Pública
-              </span>
-              <span className="inline-flex items-center gap-1.5 font-medium text-slate-800">
-                <span className="w-3 h-3 rounded-full bg-violet-600 inline-block" aria-hidden="true" />
-                Água / Luz / Serviços
               </span>
               <span className="inline-flex items-center gap-1.5 font-medium text-slate-800">
                 <span className="w-3 h-3 rounded-full bg-blue-600 inline-block" aria-hidden="true" />

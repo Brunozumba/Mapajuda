@@ -43,7 +43,6 @@ const PLACEMENT_LABELS: Record<BroadcastPlacement, string> = {
 const TARGET_PAGE_LABELS: Record<BroadcastTargetPage, string> = {
   all: 'Todas as Páginas',
   map: 'Mapa Interativo',
-  safety: 'Segurança / Água / Luz',
   points: 'Pontos de Apoio',
   campaigns: 'Campanhas & Grupos',
   volunteers: 'Voluntários',
@@ -410,12 +409,10 @@ const CMS_GROUPS: Array<{
     ],
   },
   {
-    group: 'Mapa Interativo & Segurança / Água / Luz',
+    group: 'Mapa Interativo',
     fields: [
       { key: 'mapSectionTitle', label: 'Título da Página do Mapa' },
       { key: 'mapSectionSubtitle', label: 'Subtítulo da Página do Mapa', multiline: true },
-      { key: 'safetySectionTitle', label: 'Título de Segurança, Água & Energia' },
-      { key: 'safetySectionSubtitle', label: 'Subtítulo de Segurança, Água & Energia', multiline: true },
     ],
   },
   {
@@ -656,24 +653,6 @@ export const AdminSettingsAndLegal: React.FC<SettingsSectionProps> = ({
                   onChange={(e) => setDraft({ ...draft, autoApproveRequests: e.target.checked })}
                 />
                 Publicar pedidos de ajuda automaticamente no mapa
-              </label>
-              <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={draft.allowAnonymousSafetyReports}
-                  onChange={(e) =>
-                    setDraft({ ...draft, allowAnonymousSafetyReports: e.target.checked })
-                  }
-                />
-                Permitir denúncias 100% anónimas (Lei n.º 22/11)
-              </label>
-              <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={draft.enableSafetyAlerts}
-                  onChange={(e) => setDraft({ ...draft, enableSafetyAlerts: e.target.checked })}
-                />
-                Ativar canal de alertas de segurança pública
               </label>
             </div>
           </div>

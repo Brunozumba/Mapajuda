@@ -38,7 +38,6 @@ export const listActiveBroadcasts = query({
       v.union(
         v.literal('all'),
         v.literal('map'),
-        v.literal('safety'),
         v.literal('points'),
         v.literal('campaigns'),
         v.literal('volunteers'),
@@ -406,7 +405,6 @@ export const createBroadcastAdmin = mutation({
     targetPage: v.union(
       v.literal('all'),
       v.literal('map'),
-      v.literal('safety'),
       v.literal('points'),
       v.literal('campaigns'),
       v.literal('volunteers'),
@@ -572,8 +570,6 @@ export const updateSiteSettingsAdmin = mutation({
     supportEmail: v.optional(v.string()),
     announcementBanner: v.optional(v.string()),
     autoApproveRequests: v.optional(v.boolean()),
-    allowAnonymousSafetyReports: v.optional(v.boolean()),
-    enableSafetyAlerts: v.optional(v.boolean()),
     maxReportsPerHour: v.optional(v.number()),
     legalLastUpdated: v.optional(v.string()),
     privacyPolicyText: v.optional(v.string()),
@@ -610,14 +606,6 @@ export const updateSiteSettingsAdmin = mutation({
         typeof args.autoApproveRequests === 'boolean'
           ? args.autoApproveRequests
           : current.autoApproveRequests,
-      allowAnonymousSafetyReports:
-        typeof args.allowAnonymousSafetyReports === 'boolean'
-          ? args.allowAnonymousSafetyReports
-          : current.allowAnonymousSafetyReports,
-      enableSafetyAlerts:
-        typeof args.enableSafetyAlerts === 'boolean'
-          ? args.enableSafetyAlerts
-          : current.enableSafetyAlerts,
       maxReportsPerHour:
         typeof args.maxReportsPerHour === 'number'
           ? Math.min(200, Math.max(3, Math.round(args.maxReportsPerHour)))

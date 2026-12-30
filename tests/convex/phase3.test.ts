@@ -167,52 +167,56 @@ describe('MapaJuda Fase 3 — Backend Convex (Testes Reais)', () => {
     expect((tracked?.request as Record<string, unknown>).trackingPinHash).toBeUndefined();
   });
 
-  it('2. Submissão anónima de denúncia (segurança e serviços públicos separados de pedidos)', async () => {
+  it('2. Submissão de pedidos sociais (anónimo e identificado sem obrigar a conta)', async () => {
     const t = createTestBackend();
 
-    const safety = await t.mutation(fn.createPublicRequest, {
-      category: 'seguranca',
-      isAnonymous: true,
-      urgency: 'urgent',
-      needs: ['Iluminação pública'],
-      notes: 'Rua completamente sem iluminação e assaltos frequentes.',
-      province: 'Luanda',
-      municipality: 'Viana',
-      neighborhood: 'Zango 3',
-      contactPhone: '+244 912 333 444',
-      clientFingerprint: 'reporter-1',
-    });
-
-    const utility = await t.mutation(fn.createPublicRequest, {
+    const waterAid = await t.mutation(fn.createPublicRequest, {
       category: 'agua',
       isAnonymous: true,
-      urgency: 'high',
-      needs: ['Reparação de conduta'],
-      notes: 'Conduta principal rompida há 4 dias.',
+      urgency: 'urgent',
+      needs: ['Abastecimento por cisterna / bidões'],
+      notes: 'Famílias sem acesso a água potável há 4 dias.',
       province: 'Benguela',
       municipality: 'Lobito',
-      clientFingerprint: 'reporter-2',
+      neighborhood: 'Compão',
+      contactPhone: '+244 912 333 444',
+      clientFingerprint: 'citizen-water-1',
     });
 
-    expect(safety.request?.kind).toBe('safety_report');
-    expect(safety.request?.status).toBe('pending_review');
-    expect(utility.request?.kind).toBe('utility_report');
-    expect(utility.request?.status).toBe('approved');
-    expect((safety.request as Record<string, unknown>)?.privateContactPhone).toBeUndefined();
+    const energyAid = await t.mutation(fn.createPublicRequest, {
+      category: 'energia',
+      isAnonymous: false,
+      submittedByName: 'Ana Paulo',
+      urgency: 'high',
+      needs: ['Lanternas ou painéis solares'],
+      notes: 'Família com crianças em idade escolar precisa de iluminação solar.',
+      province: 'Luanda',
+      municipality: 'Viana',
+      contactPhone: '+244 923 444 555',
+      clientFingerprint: 'citizen-energy-2',
+    });
 
-    // Public list without includePending hides pending_review safety report
-    const publicOnly = await t.query(fn.listPublicRequests, {
+    expect(waterAid.request?.kind).toBe('help_request');
+    expect(waterAid.request?.status).toBe('approved');
+    expect(energyAid.request?.kind).toBe('help_request');
+    expect(energyAid.request?.status).toBe('approved');
+    expect((waterAid.request as Record<string, unknown>)?.privateContactPhone).toBeUndefined();
+    expect((energyAid.request as Record<string, unknown>)?.privateContactPhone).toBeUndefined();
+
+    // Public list filters cleanly by social category
+    const waterList = await t.query(fn.listPublicRequests, {
       paginationOpts: { numItems: 10, cursor: null },
-      kind: 'safety_report',
+      category: 'agua',
     });
-    expect(publicOnly.page).toHaveLength(0);
+    expect(waterList.page).toHaveLength(1);
+    expect(waterList.page[0].category).toBe('agua');
 
-    const utilityList = await t.query(fn.listPublicRequests, {
+    const energyList = await t.query(fn.listPublicRequests, {
       paginationOpts: { numItems: 10, cursor: null },
-      kind: 'utility_report',
+      category: 'energia',
     });
-    expect(utilityList.page).toHaveLength(1);
-    expect(utilityList.page[0].category).toBe('agua');
+    expect(energyList.page).toHaveLength(1);
+    expect(energyList.page[0].category).toBe('energia');
   });
 
   it('3. Rejeição de dados inválidos (campos vazios, fora de intervalo, esquema inválido)', async () => {
@@ -1043,11 +1047,11 @@ describe('MapaJuda Fase 3 — Backend Convex (Testes Reais)', () => {
     // Also verify public province/category & SDG aggregations expose zero PII
     const agg = await t.query(fn.getMetricsByProvinceAndCategory, {});
     expect(agg.byProvince['Luanda'].totalRequests).toBe(2);
-    expect(agg.byProvince['Benguela'].totalReports).toBe(1);
+    expect(agg.byProvince['Benguela'].totalRequests).toBe(1);
     expect(agg.byCategory['saude'].resolved).toBe(1);
 
     const sdgs = await t.query(fn.getSdgIndicators, {});
-    expect(sdgs.length).toBeGreaterThanOrEqual(10);
+    expect(sdgs.length).toBe(9);
   });
 
   it('15. Integridade em operações concorrentes (visitas e submissões simultâneas sem perda de dados)', async () => {

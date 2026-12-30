@@ -238,7 +238,6 @@ export const getSdgIndicators = query({
       { sdg: 7, title: 'Energia Limpa e Acessível', category: 'energia' },
       { sdg: 8, title: 'Trabalho Decente e Crescimento Económico', category: 'emprego' },
       { sdg: 11, title: 'Cidades e Comunidades Sustentáveis', category: 'habitacao' },
-      { sdg: 16, title: 'Paz, Justiça e Instituições Eficazes', category: 'seguranca' },
       { sdg: 17, title: 'Parcerias e Meios de Implementação' },
     ];
 

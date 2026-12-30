@@ -11,14 +11,12 @@ import {
 } from 'lucide-react';
 import { Navbar } from './components/Navbar';
 import { InteractiveMap, type FeedScope } from './components/InteractiveMap';
-import { HomeHero, HomeGuideSections, type ReportChannel } from './components/HomeLandingSections';
+import { HomeHero, HomeGuideSections } from './components/HomeLandingSections';
 import { HelpRequestWizard } from './components/HelpRequestWizard';
-import { SafetyReportModal } from './components/SafetyReportModal';
 import { WantToHelpModal } from './components/WantToHelpModal';
 import { DonationModal } from './components/DonationModal';
 import { SupportPointModal } from './components/SupportPointModal';
 import { DistributionPointsView } from './components/DistributionPointsView';
-import { PublicSafetyView } from './components/PublicSafetyView';
 import { CampaignsView } from './components/CampaignsView';
 import { VolunteerArea } from './components/VolunteerArea';
 import { ImpactView } from './components/ImpactView';
@@ -115,9 +113,6 @@ export default function App() {
   // Modals & Cross-section Focus
   const [isHelpWizardOpen, setIsHelpWizardOpen] = useState(false);
   const [isWantToHelpOpen, setIsWantToHelpOpen] = useState(false);
-  const [isReportModalOpen, setIsReportModalOpen] = useState(false);
-  const [reportModalChannel, setReportModalChannel] = useState<ReportChannel>('seguranca');
-  const [safetyViewChannel, setSafetyViewChannel] = useState<ReportChannel>('seguranca');
   const [isDonationModalOpen, setIsDonationModalOpen] = useState(false);
   const [isPlatformSupportOpen, setIsPlatformSupportOpen] = useState(false);
   const [isSupportPointModalOpen, setIsSupportPointModalOpen] = useState(false);
@@ -257,8 +252,6 @@ export default function App() {
         setIsDonationModalOpen(true);
       } else if (normalized === '#support' || normalized === '/apoiar') {
         setIsPlatformSupportOpen(true);
-      } else if (normalized === '#safety' || normalized === '/seguranca') {
-        navigateTab('safety');
       } else if (normalized === '#points' || normalized === '/pontos') {
         navigateTab('points');
       } else if (normalized === '#campaigns' || normalized === '/campanhas') {
@@ -283,20 +276,6 @@ export default function App() {
     window.setTimeout(() => {
       document.getElementById('mapa-interativo')?.scrollIntoView({ behavior: 'smooth' });
     }, 60);
-  };
-
-  const openReportModalFor = (channel: ReportChannel) => {
-    if (channel === 'seguranca' && siteConfig.enableSafetyAlerts === false) {
-      showToast('O módulo de alertas de segurança está temporariamente pausado pela moderação.');
-      return;
-    }
-    setReportModalChannel(channel);
-    setIsReportModalOpen(true);
-  };
-
-  const openSafetyTabFor = (channel: ReportChannel = 'seguranca') => {
-    setSafetyViewChannel(channel);
-    navigateTab('safety');
   };
 
   const handleOpenCreatorModal = useCallback(
@@ -352,15 +331,9 @@ export default function App() {
       const createdReq = res.request;
       const pinCode = res.trackingCode || res.request.trackingCode;
       setHelpRequests((prev) => [createdReq, ...prev.filter((r) => r.id !== createdReq.id)]);
-      const toastByCat =
-        payload.category === 'seguranca'
-          ? `Denúncia de Segurança Pública (CISP 111) registada.${pinCode ? ` PIN: ${pinCode}` : ''}`
-          : payload.category === 'agua'
-          ? `Denúncia de Água Potável registada.${pinCode ? ` PIN: ${pinCode}` : ''}`
-          : payload.category === 'energia'
-          ? `Denúncia de Luz / Energia registada.${pinCode ? ` PIN: ${pinCode}` : ''}`
-          : `Pedido publicado no mapa com privacidade (~600m).${pinCode ? ` PIN: ${pinCode}` : ''}`;
-      showToast(toastByCat);
+      showToast(
+        `Pedido de ajuda publicado no mapa com privacidade (~600m).${pinCode ? ` PIN: ${pinCode}` : ''}`
+      );
       syncFromBackend();
       return pinCode;
     } catch (err) {
@@ -478,16 +451,6 @@ export default function App() {
     }
   };
 
-  // Strictly separated reporting lists (never mixed)
-  const safetyRequests = helpRequests.filter((r) => r.category === 'seguranca');
-  const waterRequests = helpRequests.filter((r) => r.category === 'agua');
-  const energyRequests = helpRequests.filter((r) => r.category === 'energia');
-
-  const safetySupportPoints = distributionPoints.filter(
-    (p) => p.category === 'seguranca' || p.category === 'habitacao'
-  );
-  const waterSupportPoints = distributionPoints.filter((p) => p.category === 'agua');
-
   const sdgCounts = useMemo<Record<number, number>>(() => {
     const counts: Record<number, number> = {};
     for (const sdg of UN_SDGS_ANGOLA) {
@@ -566,7 +529,6 @@ export default function App() {
               pageTexts={resolvedPageTexts}
               onOpenHelpWizard={() => setIsHelpWizardOpen(true)}
               onOpenWantToHelpModal={() => setIsWantToHelpOpen(true)}
-              onOpenReportModal={openReportModalFor}
               onScrollToMap={(scope, cat) => scrollToMapSection(scope || 'requests', cat)}
               onOpenPointsTab={() => navigateTab('points')}
               onOpenDonationModal={() => {
@@ -574,7 +536,6 @@ export default function App() {
                 setIsDonationModalOpen(true);
               }}
               onOpenPlatformSupportModal={() => setIsPlatformSupportOpen(true)}
-              onOpenSafetyTab={openSafetyTabFor}
               onOpenCampaignsTab={() => navigateTab('campaigns')}
               onOpenVolunteersTab={() => navigateTab('volunteers')}
               onOpenAuthModal={() => {
@@ -633,22 +594,6 @@ export default function App() {
               }}
             />
           </>
-        )}
-
-        {activeTab === 'safety' && (
-          <PublicSafetyView
-            initialChannel={safetyViewChannel}
-            sectionTitle={resolvedPageTexts.safetySectionTitle}
-            sectionSubtitle={resolvedPageTexts.safetySectionSubtitle}
-            safetyRequests={safetyRequests}
-            waterRequests={waterRequests}
-            energyRequests={energyRequests}
-            safetySupportPoints={safetySupportPoints}
-            waterSupportPoints={waterSupportPoints}
-            onOpenReportModal={openReportModalFor}
-            onViewCategoryOnMap={(category) => scrollToMapSection('all', category)}
-            onOfferHelpToRequest={(req) => setHelpingRequest(req)}
-          />
         )}
 
         {activeTab === 'points' && (
@@ -769,14 +714,6 @@ export default function App() {
             setIsAuthModalOpen(true);
           }
         }}
-      />
-
-      <SafetyReportModal
-        isOpen={isReportModalOpen}
-        initialChannel={reportModalChannel}
-        onClose={() => setIsReportModalOpen(false)}
-        onSubmit={handleCreateHelpRequest}
-        onOpenLegalDoc={openLegalDoc}
       />
 
       <SupportPointModal
@@ -968,10 +905,10 @@ export default function App() {
           </div>
 
           <div className="pt-3 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-3">
-            <span className="inline-flex items-center gap-1.5 text-slate-600 tabular-nums text-center sm:text-left">
+            <span className="inline-flex items-center gap-1.5 text-slate-600 text-center sm:text-left">
               <ShieldCheck className="w-4 h-4 text-blue-700 shrink-0" />
               <span>
-                Emergências Angola: <strong className="text-slate-900">111 CISP</strong> · 113 Polícia · 115 Bombeiros · 112 Emergência Médica · 15015 SOS Criança
+                Plataforma gratuita de ajuda social e solidariedade comunitária em todas as 18 províncias de Angola
               </span>
             </span>
 

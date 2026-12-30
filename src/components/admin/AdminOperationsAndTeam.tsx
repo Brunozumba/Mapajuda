@@ -293,7 +293,7 @@ export const AdminRequestsCrud: React.FC<RequestsCrudProps> = ({
                       <div className="text-[11px] text-slate-500 truncate">{req.notes || 'Sem notas'}</div>
                       {(req.spamReportsCount || 0) > 0 && (
                         <span className="inline-flex items-center gap-1 mt-1 text-[10px] font-semibold text-red-700 bg-red-50 px-1.5 py-0.5 rounded">
-                          <Flag className="w-3 h-3" /> {req.spamReportsCount} denúncia(s) spam
+                          <Flag className="w-3 h-3" /> {req.spamReportsCount} sinalização(ões) spam
                         </span>
                       )}
                     </td>
@@ -364,7 +364,7 @@ export const AdminRequestsCrud: React.FC<RequestsCrudProps> = ({
               {filtered.length === 0 && (
                 <tr>
                   <td colSpan={5} className="px-5 py-10 text-center text-sm text-slate-500">
-                    Nenhum pedido ou denúncia encontrado.
+                    Nenhum pedido de ajuda encontrado.
                   </td>
                 </tr>
               )}

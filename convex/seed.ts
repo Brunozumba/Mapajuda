@@ -9,7 +9,6 @@ const OFFICIAL_CATEGORIES = [
   { slug: 'educacao' as const, labelPt: 'Educação & Material', labelEn: 'Education', colorHex: '#2563EB', sdgNumbers: [4, 10], sortOrder: 6 },
   { slug: 'emprego' as const, labelPt: 'Emprego & Formação', labelEn: 'Jobs & Skills', colorHex: '#0F766E', sdgNumbers: [8, 10], sortOrder: 7 },
   { slug: 'vulneraveis' as const, labelPt: 'Apoio a Vulneráveis', labelEn: 'Vulnerable Support', colorHex: '#BE185D', sdgNumbers: [1, 5, 10], sortOrder: 8 },
-  { slug: 'seguranca' as const, labelPt: 'Segurança Pública', labelEn: 'Public Safety', colorHex: '#B91C1C', sdgNumbers: [11, 16], sortOrder: 9 },
 ];
 
 const ANGOLA_PROVINCES = [
@@ -75,13 +74,11 @@ export const seedReferenceData = internalMutation({
       await ctx.db.insert('siteSettings', {
         key: 'primary',
         platformTagline:
-          'Rede solidária de coordenação humanitária, apoio social e alerta comunitário em Angola.',
+          'Rede solidária de coordenação humanitária e apoio social em Angola.',
         supportPhone: '+244 923 410 220',
         supportEmail: 'suporte@mapajuda.ao',
         announcementBanner: '',
         autoApproveRequests: true,
-        allowAnonymousSafetyReports: true,
-        enableSafetyAlerts: true,
         maxReportsPerHour: 20,
         legalLastUpdated: new Date().toISOString().slice(0, 10),
         privacyPolicyText:

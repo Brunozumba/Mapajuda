@@ -73,7 +73,7 @@ const SIDEBAR_GROUPS: SidebarGroup[] = [
   {
     label: 'Operações & Mapa',
     items: [
-      { id: 'requests', label: 'Pedidos & Denúncias', icon: MapPin },
+      { id: 'requests', label: 'Pedidos de Ajuda', icon: MapPin },
       { id: 'campaigns', label: 'Campanhas & Pontos', icon: Heart },
     ],
   },

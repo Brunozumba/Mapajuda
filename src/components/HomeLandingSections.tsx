@@ -3,14 +3,10 @@ import {
   HeartHandshake,
   MapPin,
   Building2,
-  ShieldAlert,
   ArrowRight,
   ShieldCheck,
-  Phone,
   ChevronLeft,
   ChevronRight,
-  Droplets,
-  Zap,
   Heart,
   Users,
   Globe2,
@@ -22,12 +18,8 @@ import type { ImpactMetrics, PageTextsConfig, SocialCategory } from '../types';
 import { SOCIAL_CATEGORIES } from '../services/categories';
 import { UN_SDGS_ANGOLA } from '../services/sdgs';
 import heroSocialAidImg from '../assets/images/mapajuda_hero_angola_1798320751230.jpg';
-import heroPublicSafetyImg from '../assets/images/angola_public_safety_community_1798322260152.jpg';
-import heroWaterEnergyImg from '../assets/images/angola_water_energy_utilities_1798322259953.jpg';
 import heroCampaignsImg from '../assets/images/angola_food_water_aid_1798319720068.jpg';
 import heroPartnersImg from '../assets/images/angola_orgs_partners_aid_1798324431906.jpg';
-
-export type ReportChannel = 'seguranca' | 'agua' | 'energia';
 
 interface HomeHeroProps {
   metrics: ImpactMetrics;
@@ -36,12 +28,10 @@ interface HomeHeroProps {
   pageTexts?: Partial<PageTextsConfig>;
   onOpenHelpWizard: () => void;
   onOpenWantToHelpModal: () => void;
-  onOpenReportModal: (channel: ReportChannel) => void;
   onScrollToMap: (scope?: 'all' | 'requests' | 'points', category?: SocialCategory | 'all') => void;
   onOpenPointsTab: () => void;
   onOpenDonationModal: () => void;
   onOpenPlatformSupportModal: () => void;
-  onOpenSafetyTab: (channel?: ReportChannel) => void;
   onOpenCampaignsTab: () => void;
   onOpenVolunteersTab: () => void;
   onOpenAuthModal: () => void;
@@ -69,12 +59,10 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
   pageTexts,
   onOpenHelpWizard,
   onOpenWantToHelpModal,
-  onOpenReportModal,
   onScrollToMap,
   onOpenPointsTab,
   onOpenDonationModal,
   onOpenPlatformSupportModal,
-  onOpenSafetyTab,
   onOpenCampaignsTab,
   onOpenVolunteersTab,
   onOpenAuthModal,
@@ -118,68 +106,6 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
         colorClass: 'bg-slate-100 hover:bg-slate-200 text-slate-900',
         onClick: () => onScrollToMap('requests', 'all'),
         icon: MapPin,
-      },
-    },
-    {
-      id: 'public-safety',
-      kicker: 'Segurança Pública · CISP 111 · Anónimo ou identificado',
-      kickerColor: 'text-blue-900',
-      headline: 'Denuncie zonas de risco ou peça proteção com sigilo total',
-      summary:
-        'Sinalize assaltos, violência doméstica ou emergências sem criar conta. Pode manter sigilo absoluto ou deixar um contacto opcional — você escolhe — e ligar direto ao 111 (CISP).',
-      howToStep:
-        'Como fazer: em perigo imediato ligue 111 (CISP) ou 113; para alertar o bairro use "Denúncia de Segurança".',
-      imageUrl: heroPublicSafetyImg,
-      imageAlt: 'Avenida iluminada e segura em Luanda ao entardecer com famílias a caminhar em comunidade',
-      imageCaption: 'Alertas vermelhos de segurança separados de água e luz · Apoio ao CISP 111',
-      primaryCta: {
-        label: 'Fazer Denúncia de Segurança',
-        colorClass: 'bg-blue-900 hover:bg-blue-950 text-white',
-        onClick: () => onOpenReportModal('seguranca'),
-        icon: ShieldAlert,
-      },
-      secondaryCta: {
-        label: 'Painel de Segurança (111)',
-        colorClass: 'bg-slate-900 hover:bg-slate-800 text-white',
-        onClick: () => onOpenSafetyTab('seguranca'),
-        icon: Phone,
-      },
-      tertiaryCta: {
-        label: 'Quero Ajudar',
-        colorClass: 'bg-blue-700 hover:bg-blue-800 text-white',
-        onClick: onOpenWantToHelpModal,
-        icon: Heart,
-      },
-    },
-    {
-      id: 'water-energy',
-      kicker: 'Água & Luz · Canais independentes · Sem precisar de login',
-      kickerColor: 'text-sky-800',
-      headline: 'Falta água ou luz no seu bairro? Denuncie no canal certo',
-      summary:
-        'Canais separados para Água Potável (roturas, chafarizes, cisternas) e Luz/Energia (postes apagados, cortes elétricos). Pode reportar de forma anónima ou com o seu nome.',
-      howToStep:
-        'Como fazer: escolha Água ou Luz abaixo, marque a zona no mapa e receba um código local para acompanhar.',
-      imageUrl: heroWaterEnergyImg,
-      imageAlt: 'Chafariz comunitário de água potável e postes de energia solar em bairro angolano',
-      imageCaption: 'Denúncias públicas de Água (ODS 6) e Energia/Luz (ODS 7) separadas',
-      primaryCta: {
-        label: 'Denunciar Água',
-        colorClass: 'bg-sky-700 hover:bg-sky-800 text-white',
-        onClick: () => onOpenReportModal('agua'),
-        icon: Droplets,
-      },
-      secondaryCta: {
-        label: 'Denunciar Luz / Energia',
-        colorClass: 'bg-orange-600 hover:bg-orange-700 text-white',
-        onClick: () => onOpenReportModal('energia'),
-        icon: Zap,
-      },
-      tertiaryCta: {
-        label: 'Abrir Painéis Separados',
-        colorClass: 'bg-slate-100 hover:bg-slate-200 text-slate-900',
-        onClick: () => onOpenSafetyTab('agua'),
-        icon: ArrowRight,
       },
     },
     {
@@ -390,30 +316,12 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
                       )}
                     </div>
 
-                    {/* Trust, Emergency Hotline (CISP 111) & Subtle Slide Progress */}
+                    {/* Trust & Subtle Slide Progress */}
                     <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2 text-xs sm:text-sm text-slate-600 pt-1">
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
                         <span className="inline-flex items-center gap-1.5">
                           <ShieldCheck className="w-4 h-4 text-blue-700 shrink-0" />
-                          <span>Anónimo ou com nome — você escolhe</span>
-                        </span>
-                        <span className="inline-flex items-center gap-1.5 font-semibold text-blue-900 tabular-nums">
-                          <Phone className="w-3.5 h-3.5 shrink-0" />
-                          <a href="tel:111" className="hover:underline font-bold">
-                            111 CISP
-                          </a>
-                          <span aria-hidden="true">·</span>
-                          <a href="tel:113" className="hover:underline">
-                            113 Polícia
-                          </a>
-                          <span aria-hidden="true">·</span>
-                          <a href="tel:115" className="hover:underline">
-                            115 Bombeiros
-                          </a>
-                          <span aria-hidden="true">·</span>
-                          <a href="tel:15015" className="hover:underline">
-                            15015 SOS Criança
-                          </a>
+                          <span>Anónimo ou com nome — você escolhe · 100% gratuito</span>
                         </span>
                       </div>
 
@@ -490,7 +398,7 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
               Tudo pode ser 100% anónimo ou identificado — você é quem escolhe
             </h2>
             <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-              Cidadãos não precisam de criar conta nem fazer login para pedir ajuda, denunciar problemas de segurança, água ou luz, ou ajudar um vizinho. Se quiser manter total anonimato, o sistema gera apenas um PIN local. Se representar uma ONG, Igreja, Empresa ou Governo, pode criar conta verificada.
+              Cidadãos não precisam de criar conta nem fazer login para pedir ajuda social ou apoiar uma família no bairro. Se quiser manter total anonimato, o sistema gera apenas um PIN local. Se representar uma ONG, Igreja, Empresa ou Governo, pode criar conta verificada.
             </p>
           </div>
         </div>
@@ -506,11 +414,11 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => onOpenReportModal('seguranca')}
+            onClick={onOpenWantToHelpModal}
             className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-white/10 hover:bg-white/20 text-white border border-white/15 transition-colors cursor-pointer whitespace-nowrap"
           >
-            <ShieldAlert className="w-4 h-4 shrink-0" />
-            <span>Denunciar Sem Conta</span>
+            <Heart className="w-4 h-4 shrink-0" />
+            <span>Ajudar Sem Conta</span>
           </button>
           <button
             type="button"
@@ -567,22 +475,22 @@ export const HomeHero: React.FC<HomeHeroProps> = ({
 
         <button
           type="button"
-          onClick={() => onOpenSafetyTab('seguranca')}
+          onClick={onOpenPointsTab}
           className="text-left bg-white hover:bg-blue-50/40 rounded-2xl border border-slate-200 hover:border-blue-300 p-5 flex flex-col justify-between gap-4 transition-colors cursor-pointer group"
         >
           <div className="space-y-1.5">
             <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-800 flex items-center justify-center">
-              <ShieldAlert className="w-5 h-5" />
+              <MapPin className="w-5 h-5" />
             </div>
             <h2 className="text-base font-bold text-slate-950 pt-1">
-              3. Denúncias: Segurança, Água e Luz
+              3. Pontos Oficiais de Apoio
             </h2>
             <p className="text-sm text-slate-600 leading-relaxed">
-              Painéis separados para Segurança (CISP 111), Água e Luz. Anónimo ou identificado, como preferir.
+              Encontre cozinhas comunitárias, igrejas, bancos alimentares e centros de recolha abertos perto de si.
             </p>
           </div>
           <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-blue-800 group-hover:translate-x-0.5 transition-transform">
-            <span>Abrir painéis separados</span>
+            <span>Ver pontos de apoio</span>
             <ArrowRight className="w-4 h-4" />
           </span>
         </button>
@@ -648,9 +556,9 @@ export const HomeGuideSections: React.FC<HomeGuideSectionsProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-2">
           <div className="space-y-2 border-t border-slate-200 pt-4">
             <p className="text-sm font-bold text-red-700 tabular-nums">01. Sem barreiras (Anónimo ou não)</p>
-            <h3 className="text-lg font-bold text-slate-950">Peça ajuda ou denuncie sem login</h3>
+            <h3 className="text-lg font-bold text-slate-950">Peça ajuda social sem login</h3>
             <p className="text-sm text-slate-600 leading-relaxed">
-              Registe pedidos sociais ou denúncias de Segurança (CISP 111), Água e Luz em menos de 2 minutos. Pode ficar 100% anónimo (com PIN local) ou identificar-se — você decide.
+              Registe pedidos de alimentação, água, saúde, habitação, educação ou emprego em menos de 2 minutos. Pode ficar 100% anónimo (com PIN local) ou identificar-se — você decide.
             </p>
           </div>
 
@@ -672,15 +580,15 @@ export const HomeGuideSections: React.FC<HomeGuideSectionsProps> = ({
         </div>
       </section>
 
-      {/* Section 2: All Angolan Social & Public Service Areas */}
+      {/* Section 2: All Angolan Social Aid Areas */}
       <section className="space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div className="space-y-1 max-w-2xl">
             <h2 className="text-2xl sm:text-3xl font-bold text-slate-950">
-              Todas as áreas sociais e serviços públicos num só lugar
+              Todas as áreas de ajuda social num só lugar
             </h2>
             <p className="text-sm sm:text-base text-slate-600">
-              Clique numa área abaixo para filtrar imediatamente o mapa (Água, Luz e Segurança Pública têm canais separados).
+              Clique numa área social abaixo para filtrar imediatamente o mapa de solidariedade.
             </p>
           </div>
         </div>
@@ -724,11 +632,11 @@ export const HomeGuideSections: React.FC<HomeGuideSectionsProps> = ({
               Objetivos de Desenvolvimento Sustentável (ODS da ONU) que o MapaJuda cobre
             </h2>
             <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
-              Cada pedido de ajuda, denúncia de água ou luz, campanha solidária e alerta ao CISP 111 contribui diretamente para 10 ODS prioritários da ONU em Angola.
+              Cada pedido de ajuda social, campanha solidária, ponto de apoio e ação de voluntariado contribui diretamente para {UN_SDGS_ANGOLA.length} ODS prioritários da ONU em Angola.
             </p>
           </div>
           <span className="text-xs font-semibold text-slate-500 tabular-nums shrink-0">
-            10 de 17 ODS cobertos diretamente
+            {UN_SDGS_ANGOLA.length} de 17 ODS cobertos diretamente
           </span>
         </div>
 

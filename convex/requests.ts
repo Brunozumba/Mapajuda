@@ -257,7 +257,7 @@ export const getActivityHistory = query({
 });
 
 /**
- * Public help request & safety/utility report creation.
+ * Public social aid request creation.
  * Supports 100% anonymous submissions AND identified submissions WITHOUT requiring an account.
  * Returns the one-time tracking PIN ONLY in this creation response; stores ONLY its salted SHA-256 hash.
  */
@@ -346,13 +346,6 @@ export const createPublicRequest = mutation({
       .withIndex('by_key', (q) => q.eq('key', 'primary'))
       .unique();
 
-    if (args.category === 'seguranca' && settings?.enableSafetyAlerts === false) {
-      throw new ConvexError({
-        code: 'FEATURE_DISABLED',
-        message: 'O envio de alertas de segurança está temporariamente pausado pela moderação.',
-      });
-    }
-
     const authCtx = await getAuthenticatedContext(ctx);
     const kind = inferRequestKind(args.category);
     const fingerprintSource =
@@ -360,26 +353,15 @@ export const createPublicRequest = mutation({
 
     await enforceActionRateLimit(
       ctx,
-      kind === 'help_request' ? 'create_request' : 'safety_report',
+      'create_request',
       fingerprintSource,
       `${province}:${municipality}`,
       {
-        limit: settings?.maxReportsPerHour ?? (kind === 'help_request' ? 20 : 15),
+        limit: settings?.maxReportsPerHour ?? 20,
       }
     );
 
     const isAnonymous = args.isAnonymous !== false;
-    if (
-      args.category === 'seguranca' &&
-      isAnonymous &&
-      settings?.allowAnonymousSafetyReports === false
-    ) {
-      throw new ConvexError({
-        code: 'ANONYMOUS_DISABLED',
-        message: 'Denúncias anónimas estão temporariamente desactivadas.',
-      });
-    }
-
     const neighborhood = cleanText(args.neighborhood, 100) || municipality;
     const rawLat = clampAngolaLat(args.lat, -8.8383);
     const rawLng = clampAngolaLng(args.lng, 13.2344);
@@ -395,25 +377,12 @@ export const createPublicRequest = mutation({
         ? maskPhoneNumber(rawPhone)
         : '100% Anónimo · Mediado pela Rede MapaJuda';
 
-    const defaultTitle =
-      args.category === 'seguranca'
-        ? `Alerta de Segurança — ${neighborhood}`
-        : args.category === 'agua'
-        ? `Denúncia de Água — ${neighborhood}`
-        : args.category === 'energia'
-        ? `Denúncia de Luz — ${neighborhood}`
-        : isAnonymous
-        ? `Pedido Anónimo — ${neighborhood}`
-        : `Pedido Comunitário — ${neighborhood}`;
+    const defaultTitle = isAnonymous
+      ? `Pedido Anónimo — ${neighborhood}`
+      : `Pedido de Ajuda — ${neighborhood}`;
 
     const initialStatus =
-      args.category === 'seguranca'
-        ? settings?.autoApproveRequests
-          ? 'approved'
-          : 'pending_review'
-        : settings?.autoApproveRequests === false
-        ? 'pending_review'
-        : 'approved';
+      settings?.autoApproveRequests === false ? 'pending_review' : 'approved';
 
     const now = Date.now();
     const requestId = await ctx.db.insert('helpRequests', {
@@ -610,7 +579,7 @@ export const orgBatchAssume = mutation({
     if (uniqueIds.length === 0) {
       throw new ConvexError({
         code: 'BAD_REQUEST',
-        message: 'Selecione pelo menos um pedido ou denúncia.',
+        message: 'Selecione pelo menos um pedido de ajuda.',
       });
     }
 

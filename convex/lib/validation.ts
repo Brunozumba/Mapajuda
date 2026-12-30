@@ -71,9 +71,7 @@ export function applyPrivacyJitter(lat: number, lng: number): { lat: number; lng
   };
 }
 
-export function inferRequestKind(category: SocialCategory): RequestKind {
-  if (category === 'seguranca') return 'safety_report';
-  if (category === 'agua' || category === 'energia') return 'utility_report';
+export function inferRequestKind(_category: SocialCategory): RequestKind {
   return 'help_request';
 }
 

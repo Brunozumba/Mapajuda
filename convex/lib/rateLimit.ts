@@ -4,7 +4,6 @@ import { cleanText, sha256Hex } from './validation';
 
 export type RateLimitAction =
   | 'create_request'
-  | 'safety_report'
   | 'pin_confirm'
   | 'org_register'
   | 'auth_login'
@@ -34,11 +33,6 @@ export const RATE_LIMIT_PRESETS: Record<RateLimitAction, RateLimitPreset> = {
     limit: 20,
     windowMs: 60 * 60 * 1000,
     errorMessage: 'Limite temporário de pedidos atingido. Aguarde alguns minutos e tente novamente.',
-  },
-  safety_report: {
-    limit: 15,
-    windowMs: 60 * 60 * 1000,
-    errorMessage: 'Limite temporário de denúncias atingido. Tente novamente mais tarde.',
   },
   pin_confirm: {
     limit: 6,

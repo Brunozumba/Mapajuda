@@ -138,39 +138,50 @@ function hydrateState(parsed: Partial<MapaJudaDatabaseState>): {
   let dirty = false;
 
   const helpRequests = Array.isArray(parsed.helpRequests)
-    ? parsed.helpRequests.filter((r) => (r.category as string) !== 'juridico')
+    ? parsed.helpRequests.filter(
+        (r) => (r.category as string) !== 'juridico' && (r.category as string) !== 'seguranca'
+      )
     : [...freshSeed.helpRequests];
 
   const distributionPoints = Array.isArray(parsed.distributionPoints)
-    ? parsed.distributionPoints.filter((p) => (p.category as string) !== 'juridico')
+    ? parsed.distributionPoints.filter(
+        (p) => (p.category as string) !== 'juridico' && (p.category as string) !== 'seguranca'
+      )
     : [...freshSeed.distributionPoints];
+
+  if (
+    Array.isArray(parsed.helpRequests) &&
+    helpRequests.length !== parsed.helpRequests.length
+  ) {
+    dirty = true;
+  }
+  if (
+    Array.isArray(parsed.distributionPoints) &&
+    distributionPoints.length !== parsed.distributionPoints.length
+  ) {
+    dirty = true;
+  }
 
   if (!helpRequests.some((r) => r.category === 'energia')) {
     helpRequests.unshift(...freshSeed.helpRequests.filter((r) => r.category === 'energia'));
-    dirty = true;
-  }
-  if (!helpRequests.some((r) => r.category === 'seguranca')) {
-    helpRequests.unshift(...freshSeed.helpRequests.filter((r) => r.category === 'seguranca'));
     dirty = true;
   }
   if (!helpRequests.some((r) => r.status === 'fulfilled')) {
     helpRequests.push(...freshSeed.helpRequests.filter((r) => r.status === 'fulfilled'));
     dirty = true;
   }
-  if (!distributionPoints.some((p) => p.category === 'seguranca')) {
-    distributionPoints.unshift(
-      ...freshSeed.distributionPoints.filter((p) => p.category === 'seguranca')
-    );
-    dirty = true;
-  }
 
   const dedupedRequests = dedupeById(helpRequests);
   const dedupedPoints = dedupeById(distributionPoints);
   const dedupedCampaigns = dedupeById(
-    Array.isArray(parsed.campaigns) ? parsed.campaigns : freshSeed.campaigns
+    Array.isArray(parsed.campaigns)
+      ? parsed.campaigns.filter((c) => (c.category as string) !== 'seguranca')
+      : freshSeed.campaigns
   );
   const dedupedGroups = dedupeById(
-    Array.isArray(parsed.helpGroups) ? parsed.helpGroups : freshSeed.helpGroups
+    Array.isArray(parsed.helpGroups)
+      ? parsed.helpGroups.filter((g) => (g.category as string) !== 'seguranca')
+      : freshSeed.helpGroups
   );
 
   const accounts = dedupeById(

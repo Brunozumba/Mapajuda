@@ -5,11 +5,11 @@ export const DEFAULT_PRIVACY_POLICY_TEXT = `POLÍTICA DE PRIVACIDADE E ANONIMATO
 A plataforma MapaJuda opera sob o princípio do Anonimato por Conceção (Privacy-by-Design), em estrito cumprimento da Constituição da República de Angola e da Lei n.º 22/11, de 17 de Junho (Lei da Protecção de Dados Pessoais), fiscalizada pela Agência de Protecção de Dados (APD).
 
 1. Compromisso de Anonimato para Cidadãos Comuns
-Para garantir a segurança, a privacidade e a dignidade de todos os cidadãos que pedem ajuda social, reportam riscos de segurança pública ou realizam denúncias comunitárias:
-• Não recolhemos dados pessoais de cidadãos comuns: Não exigimos nome, número de Bilhete de Identidade (BI), endereço de e-mail, número de telefone, registo facial ou endereço IP para visualizar o mapa, publicar alertas ou assumir ajudas pontuais.
+Para garantir a privacidade e a dignidade de todos os cidadãos que pedem ou oferecem ajuda social:
+• Não recolhemos dados pessoais obrigatórios de cidadãos comuns: Não exigimos nome, número de Bilhete de Identidade (BI), endereço de e-mail, número de telefone, registo facial ou endereço IP para visualizar o mapa, publicar pedidos de apoio ou ajudar uma família.
 • Códigos de Sessão Locais: O acompanhamento de pedidos ou confirmações de ajuda realizados por cidadãos é feito exclusivamente através de códigos aleatórios e PINs gerados localmente na sessão do utilizador, sem vínculo à sua identidade civil.
 • Limpeza de Metadados: Todas as fotografias enviadas para a plataforma passam por remoção automática de metadados técnicos (EXIF, modelo de telemóvel e coordenadas ocultas) antes do armazenamento.
-• Proibição de Exposição Sensível: É estritamente proibida a publicação de dados sensíveis (nos termos da Lei n.º 22/11, como origem étnica, convicções políticas ou religiosas, estado de saúde individualizado ou vida privada) e de fotografias que identifiquem rostos de beneficiários, menores de idade ou denunciantes sem consentimento expresso.
+• Proibição de Exposição Sensível: É estritamente proibida a publicação de dados sensíveis (nos termos da Lei n.º 22/11, como origem étnica, convicções políticas ou religiosas, estado de saúde individualizado ou vida privada) e de fotografias que identifiquem rostos de beneficiários ou menores de idade sem consentimento expresso.
 
 2. Dados Recolhidos de Organizações e Entidades Parceiras
 Apenas recolhemos dados de identificação quando uma Organização (ONG, Associação, Cooperativa, Empresa, Igreja, Comissão de Moradores ou Órgão Público) solicita voluntariamente o seu cadastro institucional para gerir campanhas ou receber selo de verificação.
@@ -28,21 +28,21 @@ Em caso de dúvida ou reclamação, o titular pode também contactar a Agência 
 
 export const DEFAULT_TERMS_OF_USE_TEXT = `TERMOS E CONDIÇÕES DE USO — MAPAJUDA ANGOLA
 
-Bem-vindo à plataforma MapaJuda, uma ferramenta cívica e colaborativa destinada a mapear necessidades sociais, facilitar o voluntariado, apoiar iniciativas comunitárias e dar visibilidade a problemas urbanos e de segurança em Angola.
+Bem-vindo à plataforma MapaJuda, uma ferramenta cívica e colaborativa destinada exclusivamente a mapear necessidades de ajuda social, facilitar o voluntariado e apoiar iniciativas solidárias comunitárias em Angola.
 
 Ao aceder ou utilizar esta plataforma, o utilizador concorda com os presentes Termos de Uso.
 
 1. Natureza do Serviço e Isenção de Responsabilidade
-• Plataforma Intermediária: O MapaJuda é um instrumento tecnológico aberto de informação colaborativa. Não somos um órgão policial, hospitalar, judicial ou governamental, nem substituímos os serviços oficiais de emergência de Angola (CISP — 111, Polícia Nacional — 113, Bombeiros — 115 ou Emergência Médica — 112/116).
-• Veracidade das Publicações: Os alertas, pedidos de ajuda e denúncias públicas são inseridos de forma colaborativa pela comunidade. Embora existam mecanismos de validação comunitária e moderação administrativa, a plataforma não garante a exatidão absoluta de cada registo em tempo real.
-• Segurança Pessoal nas Entregas: Voluntários e doadores que decidam deslocar-se a qualquer ponto assinalado no mapa fazem-no por sua conta e risco, devendo adotar medidas básicas de precaução, preferir locais públicos ou atuar em conjunto com organizações verificadas.
+• Plataforma Intermediária de Ajuda Social: O MapaJuda é um instrumento tecnológico aberto de solidariedade colaborativa. Não somos um órgão hospitalar, judicial ou governamental, nem substituímos os serviços oficiais de emergência de Angola.
+• Veracidade das Publicações: Os pedidos de ajuda social são inseridos de forma colaborativa pela comunidade. Embora existam mecanismos de validação comunitária e moderação administrativa, a plataforma não garante a exatidão absoluta de cada registo em tempo real.
+• Cuidados nas Entregas: Voluntários e doadores que decidam deslocar-se a qualquer ponto assinalado no mapa fazem-no por sua conta e risco, devendo adotar medidas básicas de precaução, preferir locais públicos ou atuar em conjunto com organizações verificadas.
 
 2. Regras de Conduta e Conteúdo Proibido
-Para manter o ambiente seguro, ético e útil para a sociedade angolana, é estritamente proibido:
-1) Falsos Alertas e Spam: Publicar pedidos fictícios, denúncias falsas ou informações enganosas que desviem recursos de quem realmente precisa.
-2) Difamação e Justiça Pelas Próprias Mãos: Utilizar o módulo de denúncias públicas ou segurança para acusar nominalmente cidadãos particulares, expor números de Bilhete de Identidade (BI), moradas privadas de terceiros ou incitar à violência.
+Para manter o ambiente ético e útil para a sociedade angolana, é estritamente proibido:
+1) Pedidos Falsos e Spam: Publicar pedidos fictícios ou informações enganosas que desviem recursos de quem realmente precisa.
+2) Difamação e Exposição de Terceiros: Utilizar a plataforma para acusar nominalmente cidadãos particulares, expor números de Bilhete de Identidade (BI), moradas privadas de terceiros ou incitar à violência.
 3) Discurso de Ódio: Publicar conteúdo discriminatório, ofensivo, político-partidário abusivo ou contrário à ordem pública.
-4) Exposição Indevida: Publicar fotografias de menores de idade, vítimas de violência ou pessoas em situação de vulnerabilidade mostrando os seus rostos ou elementos que atentem contra a sua dignidade.
+4) Exposição Indevida: Publicar fotografias de menores de idade ou pessoas em situação de vulnerabilidade mostrando os seus rostos ou elementos que atentem contra a sua dignidade.
 
 3. Organizações Verificadas e Campanhas
 • O selo "Entidade Verificada" indica apenas que a organização apresentou documentação ou dados básicos analisados pela administração da plataforma. A gestão de bens, alimentos ou recursos arrecadados diretamente pelas organizações é da exclusiva responsabilidade de cada entidade promotora.
