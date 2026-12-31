@@ -41,3 +41,15 @@ The application backend automatically creates `mapajuda_app_state` with an idemp
 ## Free-plan guardrails
 
 The Neon Free plan currently includes up to 100 projects, 10 branches per project, 100 compute-hours per project/month and 1 GB Postgres storage per project. Development preview branches are deleted when their PR closes. Monitor usage and keep the number of open PRs within the branch allowance.
+
+## Real integration test (31 December 2026)
+
+The GitHub Actions integration was validated end-to-end after configuring `NEON_DEV_API_KEY`:
+
+- Temporary PR #2 triggered the workflow in GitHub Actions.
+- Run #6 (create lifecycle) completed successfully. The credential check passed and the Neon action created the isolated preview branch in project `summer-union-33195848`.
+- After PR #2 was closed, run #7 (delete lifecycle) completed successfully. The credential check passed and the Neon action deleted that preview branch.
+- Final Neon inspection found only the permanent `development` branch in the Development project. The Production project still contains only its permanent `production` branch.
+- PR #2 remains closed and was not merged. No production branch or data was modified by this test.
+
+This confirms that the repository secret is available to GitHub Actions and that the configured key can perform the required branch lifecycle operations in the Development project. The key itself is never printed in workflow logs or documentation.
